@@ -1,0 +1,2728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG Deep Dive — Retrieval-Augmented Generation</title>
+<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;600;700;800;900&family=Lato:ital,wght@0,300;0,400;0,700;1,400&family=Inconsolata:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --nav-bg: #3d1020;
+    --nav-text: #f5ede8;
+    --nav-active: #f0c060;
+    --nav-hover: rgba(240,192,96,0.15);
+    --body-bg: #fdfbf7;
+    --card-bg: #ffffff;
+    --text-primary: #1a1220;
+    --text-secondary: #6b5c6a;
+    --accent-blue: #0ea5e9;
+    --accent-brass: #c8921a;
+    --accent-rose: #be123c;
+    --accent-light-blue: #e0f2fe;
+    --accent-light-brass: #fef9e7;
+    --border: #e8ddd5;
+    --code-bg: #1c1528;
+    --code-text: #e8dff8;
+    --code-comment: #8b7a9a;
+    --code-string: #a8d8a8;
+    --code-keyword: #f0c060;
+    --code-func: #87ceeb;
+    --sub-active: #c8921a;
+    --tag-bg: #f0e8d8;
+    --tag-text: #7a5520;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Lato', sans-serif;
+    font-weight: 400;
+    background: var(--body-bg);
+    color: var(--text-primary);
+    font-size: 16px;
+    line-height: 1.7;
+  }
+
+  /* ── NAV ── */
+  nav {
+    background: var(--nav-bg);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.35);
+  }
+
+  .nav-header {
+    display: flex;
+    align-items: center;
+    padding: 14px 32px 0;
+    border-bottom: 1px solid rgba(240,192,96,0.2);
+  }
+
+  .nav-wordmark {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 900;
+    font-size: 1.05rem;
+    color: var(--nav-active);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-right: 28px;
+    white-space: nowrap;
+    padding-bottom: 14px;
+  }
+
+  .nav-wordmark span {
+    color: var(--nav-text);
+    opacity: 0.5;
+    font-weight: 400;
+  }
+
+  .nav-tabs {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: 1;
+  }
+
+  .nav-tabs::-webkit-scrollbar { display: none; }
+
+  .nav-tab {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 600;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    color: rgba(245,237,232,0.65);
+    padding: 12px 18px 14px;
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+    text-transform: uppercase;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+  }
+
+  .nav-tab:hover {
+    color: var(--nav-text);
+    background: var(--nav-hover);
+  }
+
+  .nav-tab.active {
+    color: var(--nav-active);
+    border-bottom-color: var(--nav-active);
+  }
+
+  /* ── CONTENT ── */
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 48px 32px 80px;
+  }
+
+  /* ── HERO ── */
+  .hero {
+    background: var(--nav-bg);
+    color: var(--nav-text);
+    padding: 56px 32px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 39px,
+      rgba(240,192,96,0.04) 39px,
+      rgba(240,192,96,0.04) 40px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 39px,
+      rgba(240,192,96,0.04) 39px,
+      rgba(240,192,96,0.04) 40px
+    );
+  }
+
+  .hero-inner { position: relative; max-width: 760px; margin: 0 auto; }
+
+  .hero-label {
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 0.14em;
+    color: var(--nav-active);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    opacity: 0.9;
+  }
+
+  .hero h1 {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 900;
+    font-size: 3rem;
+    line-height: 1.1;
+    margin-bottom: 20px;
+    color: #fff;
+  }
+
+  .hero h1 em {
+    font-style: normal;
+    color: var(--nav-active);
+  }
+
+  .hero p {
+    font-size: 1.1rem;
+    color: rgba(245,237,232,0.78);
+    line-height: 1.7;
+    max-width: 620px;
+    margin: 0 auto;
+  }
+
+  /* ── TYPOGRAPHY ── */
+  h2 {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 800;
+    font-size: 1.75rem;
+    color: var(--text-primary);
+    margin-bottom: 12px;
+    margin-top: 40px;
+  }
+
+  h2:first-child { margin-top: 0; }
+
+  h3 {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 1.2rem;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+    margin-top: 28px;
+  }
+
+  h4 {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 600;
+    font-size: 1rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+    margin-top: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  p { margin-bottom: 16px; }
+  p:last-child { margin-bottom: 0; }
+
+  /* ── CARDS ── */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+  }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .card-grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  @media (max-width: 640px) {
+    .card-grid, .card-grid-3 { grid-template-columns: 1fr; }
+  }
+
+  /* ── CALLOUTS ── */
+  .callout {
+    border-left: 4px solid var(--accent-blue);
+    background: var(--accent-light-blue);
+    padding: 16px 20px;
+    border-radius: 0 6px 6px 0;
+    margin-bottom: 20px;
+  }
+
+  .callout.brass {
+    border-left-color: var(--accent-brass);
+    background: var(--accent-light-brass);
+  }
+
+  .callout.rose {
+    border-left-color: var(--accent-rose);
+    background: #fff0f3;
+  }
+
+  .callout p { margin-bottom: 0; font-size: 0.95rem; }
+  .callout strong { color: var(--accent-blue); }
+  .callout.brass strong { color: var(--accent-brass); }
+  .callout.rose strong { color: var(--accent-rose); }
+
+  /* ── CODE ── */
+  pre {
+    background: var(--code-bg);
+    border-radius: 8px;
+    padding: 24px;
+    overflow-x: auto;
+    margin-bottom: 20px;
+    position: relative;
+  }
+
+  pre code {
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.88rem;
+    line-height: 1.7;
+    color: var(--code-text);
+  }
+
+  .code-label {
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--nav-active);
+    background: var(--code-bg);
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 4px 4px 0 0;
+    margin-bottom: -2px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .kw { color: var(--code-keyword); }
+  .str { color: var(--code-string); }
+  .fn { color: var(--code-func); }
+  .cm { color: var(--code-comment); font-style: italic; }
+  .num { color: #f4a261; }
+
+  code.inline {
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.88em;
+    background: #f0e8e0;
+    color: #7a2040;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+
+  /* ── TABLES ── */
+  .table-wrap { overflow-x: auto; margin-bottom: 24px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  th {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nav-text);
+    background: var(--nav-bg);
+    padding: 12px 16px;
+    text-align: left;
+  }
+
+  td {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  tr:last-child td { border-bottom: none; }
+  tr:nth-child(even) td { background: #fdf8f3; }
+
+  /* ── SUB-TABS ── */
+  .subtabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 2px solid var(--border);
+    margin-bottom: 28px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .subtabs::-webkit-scrollbar { display: none; }
+
+  .subtab {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 0.82rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    padding: 10px 20px;
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    transition: all 0.2s;
+    white-space: nowrap;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+  }
+
+  .subtab:hover { color: var(--text-primary); }
+
+  .subtab.active {
+    color: var(--sub-active);
+    border-bottom-color: var(--sub-active);
+  }
+
+  .subpanel { display: none; }
+  .subpanel.active { display: block; }
+
+  /* ── TAGS ── */
+  .tag {
+    display: inline-block;
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.78rem;
+    background: var(--tag-bg);
+    color: var(--tag-text);
+    padding: 3px 10px;
+    border-radius: 4px;
+    margin: 2px 3px 2px 0;
+  }
+
+  .tag.blue { background: var(--accent-light-blue); color: #0369a1; }
+  .tag.rose { background: #fff0f3; color: #9f1239; }
+  .tag.green { background: #f0fdf4; color: #166534; }
+
+  /* ── A-Z ACCORDION ── */
+  .az-step {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+
+  .az-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 24px;
+    cursor: pointer;
+    background: var(--card-bg);
+    transition: background 0.2s;
+    user-select: none;
+  }
+
+  .az-header:hover { background: #fdf5ec; }
+
+  .az-step.open .az-header {
+    background: var(--nav-bg);
+    color: var(--nav-text);
+  }
+
+  .az-num {
+    font-family: 'Inconsolata', monospace;
+    font-weight: 700;
+    font-size: 0.8rem;
+    color: var(--nav-active);
+    background: rgba(240,192,96,0.15);
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid rgba(240,192,96,0.3);
+  }
+
+  .az-step:not(.open) .az-num {
+    background: var(--tag-bg);
+    color: var(--tag-text);
+    border-color: var(--border);
+  }
+
+  .az-title {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 0.95rem;
+    flex: 1;
+  }
+
+  .az-step.open .az-title { color: #fff; }
+  .az-step:not(.open) .az-title { color: var(--text-primary); }
+
+  .az-chevron {
+    font-size: 0.85rem;
+    transition: transform 0.25s;
+    color: rgba(240,192,96,0.7);
+  }
+
+  .az-step:not(.open) .az-chevron { color: var(--text-secondary); }
+  .az-step.open .az-chevron { transform: rotate(180deg); }
+
+  .az-body {
+    display: none;
+    padding: 24px 28px;
+    background: var(--card-bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .az-step.open .az-body { display: block; }
+
+  /* ── PIPELINE DIAGRAM ── */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    overflow-x: auto;
+    padding: 20px 0;
+    margin-bottom: 24px;
+  }
+
+  .pipe-box {
+    flex-shrink: 0;
+    background: var(--nav-bg);
+    color: var(--nav-text);
+    border-radius: 8px;
+    padding: 14px 18px;
+    text-align: center;
+    min-width: 110px;
+  }
+
+  .pipe-box .pipe-icon {
+    font-size: 1.4rem;
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  .pipe-box .pipe-label {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--nav-active);
+  }
+
+  .pipe-box .pipe-sub {
+    font-size: 0.72rem;
+    color: rgba(245,237,232,0.55);
+    margin-top: 2px;
+  }
+
+  .pipe-arrow {
+    flex-shrink: 0;
+    font-size: 1.2rem;
+    color: var(--accent-brass);
+    padding: 0 6px;
+  }
+
+  /* ── COMPARISON TABLE ── */
+  .compare-row { display: flex; gap: 16px; margin-bottom: 12px; }
+  .compare-label {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 700;
+    font-size: 0.82rem;
+    width: 120px;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    padding-top: 3px;
+  }
+  .compare-bar-wrap { flex: 1; display: flex; align-items: center; gap: 10px; }
+  .compare-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--accent-blue);
+  }
+  .compare-val {
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  /* ── DIVIDER ── */
+  .section-divider {
+    height: 1px;
+    background: linear-gradient(90deg, var(--border) 0%, transparent 100%);
+    margin: 32px 0;
+  }
+
+  /* ── BADGE ── */
+  .badge {
+    display: inline-block;
+    font-family: 'Inconsolata', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 4px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .badge.green { background: #dcfce7; color: #15803d; }
+  .badge.blue { background: var(--accent-light-blue); color: #0369a1; }
+  .badge.amber { background: #fef9c3; color: #854d0e; }
+  .badge.rose { background: #ffe4e6; color: #9f1239; }
+
+  /* ── METRIC GRID ── */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  @media (max-width: 640px) { .metric-grid { grid-template-columns: 1fr 1fr; } }
+  .metric-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px;
+    text-align: center;
+  }
+  .metric-value {
+    font-family: 'Raleway', sans-serif;
+    font-weight: 900;
+    font-size: 1.6rem;
+    color: var(--nav-bg);
+    display: block;
+  }
+  .metric-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-top: 4px;
+  }
+
+  /* ── STEP LIST ── */
+  .step-list { list-style: none; counter-reset: steps; padding: 0; }
+  .step-list li {
+    counter-increment: steps;
+    display: flex;
+    gap: 16px;
+    margin-bottom: 16px;
+    align-items: flex-start;
+  }
+  .step-list li::before {
+    content: counter(steps);
+    font-family: 'Raleway', sans-serif;
+    font-weight: 900;
+    font-size: 0.85rem;
+    color: var(--nav-active);
+    background: var(--nav-bg);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .step-list li p { margin-bottom: 0; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════
+     NAV
+════════════════════════════════════════════════ -->
+<nav>
+  <div class="nav-header">
+    <div class="nav-wordmark">RAG <span>/</span> Deep Dive</div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" onclick="switchTab('overview',this)">Overview</button>
+      <button class="nav-tab" onclick="switchTab('pipeline',this)">The Pipeline</button>
+      <button class="nav-tab" onclick="switchTab('embeddings',this)">Embeddings</button>
+      <button class="nav-tab" onclick="switchTab('vectordbs',this)">Vector Databases</button>
+      <button class="nav-tab" onclick="switchTab('chunking',this)">Chunking</button>
+      <button class="nav-tab" onclick="switchTab('advanced',this)">Advanced RAG</button>
+      <button class="nav-tab" onclick="switchTab('buildit',this)">Build It</button>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 1: OVERVIEW
+════════════════════════════════════════════════ -->
+<div id="tab-overview" class="tab-panel active">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// retrieval-augmented generation</div>
+      <h1>Teaching an LLM<br><em>About Your World</em></h1>
+      <p>RAG is the architecture pattern that connects any AI model to your own data — without retraining, without fine-tuning, without sending your knowledge into a model's weights forever.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="card" style="border-left: 4px solid var(--accent-brass);">
+      <h3 style="margin-top:0;">The Brilliant Amnesiac</h3>
+      <p>Imagine hiring the world's best analyst. They've read every textbook, every research paper, every Wikipedia article published before their graduation day. Their reasoning is flawless. But there's a catch: they have no memory of anything that happened since graduation, and they have never heard of <em>your</em> company, your products, or your internal processes.</p>
+      <p>That's a large language model. RAG is how you brief them before the meeting — handing them a folder of relevant documents right before they answer your question, so they can reason over <em>your</em> facts rather than guessing.</p>
+    </div>
+
+    <h2>The Three Problems RAG Solves</h2>
+
+    <div class="card-grid-3">
+      <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0; color: var(--accent-rose);">Knowledge Cutoff</h3>
+        <p style="font-size:0.92rem;">Models only know what was in their training data. Your product docs, last quarter's reports, and yesterday's meeting notes are invisible to them.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0; color: var(--accent-rose);">Hallucination</h3>
+        <p style="font-size:0.92rem;">Without grounding, models confidently fabricate plausible-sounding but wrong answers. Grounding them in retrieved facts dramatically reduces this.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0; color: var(--accent-rose);">No Citations</h3>
+        <p style="font-size:0.92rem;">Base LLMs can't tell you where they got their answer. RAG makes every response traceable back to a source document.</p>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <h2>RAG vs. Your Other Options</h2>
+    <p>Before building RAG, it's worth understanding what it is and isn't the right tool for:</p>
+
+    <div class="table-wrap">
+      <table>
+        <tr>
+          <th>Approach</th>
+          <th>Best For</th>
+          <th>Updates Knowledge?</th>
+          <th>Cost</th>
+          <th>Complexity</th>
+        </tr>
+        <tr>
+          <td><strong>Prompt Engineering</strong></td>
+          <td>Behavior, tone, format tweaks</td>
+          <td>No — facts still from training</td>
+          <td>Lowest</td>
+          <td>Low</td>
+        </tr>
+        <tr>
+          <td><strong>RAG</strong></td>
+          <td>Grounding answers in your data</td>
+          <td>Yes — index updates in minutes</td>
+          <td>Medium</td>
+          <td>Medium</td>
+        </tr>
+        <tr>
+          <td><strong>Fine-tuning</strong></td>
+          <td>Changing style, tone, reasoning patterns</td>
+          <td>Baked in — expensive to update</td>
+          <td>High</td>
+          <td>High</td>
+        </tr>
+        <tr>
+          <td><strong>RAG + Fine-tuning</strong></td>
+          <td>Production systems needing both</td>
+          <td>Yes (RAG component)</td>
+          <td>Highest</td>
+          <td>Highest</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="callout brass">
+      <p><strong>Rule of thumb:</strong> If you need the model to <em>know</em> specific facts, use RAG. If you need it to <em>behave</em> differently, fine-tune. Most products benefit from RAG first, then fine-tuning later if needed.</p>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <h2>When RAG Is the Wrong Choice</h2>
+    <div class="card">
+      <p>RAG works best when your use case fits these conditions. If most of these are false, reconsider:</p>
+      <ul style="padding-left: 20px; font-size: 0.95rem; line-height: 2;">
+        <li>Your knowledge is in documents, databases, or text files (not purely procedural skills)</li>
+        <li>The knowledge changes over time (static knowledge = just fine-tune)</li>
+        <li>You need citations and source traceability</li>
+        <li>Your document corpus is under a few hundred million tokens (otherwise you need tiered retrieval)</li>
+        <li>Latency of 200ms–2s per query is acceptable (RAG adds retrieval time)</li>
+      </ul>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <h2>The Five Key Components</h2>
+    <p>Every RAG system has the same five building blocks. The rest of this guide covers each in depth.</p>
+
+    <div class="card-grid">
+      <div class="card" style="margin-bottom:0;">
+        <div class="tag blue">01</div>
+        <h3 style="margin-top: 12px;">Document Loader</h3>
+        <p style="font-size:0.9rem;">Ingests source material — PDFs, web pages, databases, APIs. Converts everything into plain text for processing.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="tag blue">02</div>
+        <h3 style="margin-top: 12px;">Chunker</h3>
+        <p style="font-size:0.9rem;">Splits documents into retrieval-sized pieces. One of the highest-impact decisions in any RAG system.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="tag blue">03</div>
+        <h3 style="margin-top: 12px;">Embedding Model</h3>
+        <p style="font-size:0.9rem;">Converts text into dense numerical vectors. Chunks with similar meaning end up near each other in vector space.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="tag blue">04</div>
+        <h3 style="margin-top: 12px;">Vector Database</h3>
+        <p style="font-size:0.9rem;">Stores vectors and enables fast approximate nearest-neighbor search — finding the most relevant chunks in milliseconds.</p>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="tag blue">05</div>
+        <h3 style="margin-top: 12px;">LLM + Prompt</h3>
+        <p style="font-size:0.9rem;">The generative step. Retrieved chunks are injected into a prompt as context, and the model synthesizes a grounded answer.</p>
+      </div>
+      <div class="card" style="margin-bottom:0; border-color: var(--accent-brass);">
+        <div class="tag" style="background: var(--tag-bg);">+</div>
+        <h3 style="margin-top: 12px;">Optional: Re-ranker</h3>
+        <p style="font-size:0.9rem;">A cross-encoder that re-scores retrieved chunks for better precision. Expensive but significantly improves answer quality.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 2: THE PIPELINE
+════════════════════════════════════════════════ -->
+<div id="tab-pipeline" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// the architecture</div>
+      <h1>Two Pipelines,<br><em>One System</em></h1>
+      <p>RAG has an offline phase (index your knowledge) and a runtime phase (answer every question). Understanding both is essential for debugging and optimization.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchSub('pipeline','overview',this)">System Overview</button>
+      <button class="subtab" onclick="switchSub('pipeline','ingestion',this)">Ingestion Pipeline</button>
+      <button class="subtab" onclick="switchSub('pipeline','querytime',this)">Query-Time Pipeline</button>
+      <button class="subtab" onclick="switchSub('pipeline','fullcode',this)">Full Code Example</button>
+    </div>
+
+    <!-- Sub: System Overview -->
+    <div id="pipeline-overview" class="subpanel active">
+
+      <h2>The Two-Phase Architecture</h2>
+      <p>RAG is split into two separate workflows. The ingestion pipeline runs once (and whenever your data updates). The query-time pipeline runs on every user request.</p>
+
+      <h3>Ingestion Pipeline (offline)</h3>
+      <div class="pipeline">
+        <div class="pipe-box">
+          <span class="pipe-icon">📄</span>
+          <div class="pipe-label">Load</div>
+          <div class="pipe-sub">PDFs, HTML, DB</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">✂️</span>
+          <div class="pipe-label">Chunk</div>
+          <div class="pipe-sub">Split text</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">🔢</span>
+          <div class="pipe-label">Embed</div>
+          <div class="pipe-sub">Text → vector</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">🗄️</span>
+          <div class="pipe-label">Store</div>
+          <div class="pipe-sub">Vector DB</div>
+        </div>
+      </div>
+
+      <h3>Query-Time Pipeline (every request)</h3>
+      <div class="pipeline">
+        <div class="pipe-box">
+          <span class="pipe-icon">💬</span>
+          <div class="pipe-label">User Query</div>
+          <div class="pipe-sub">Natural language</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">🔢</span>
+          <div class="pipe-label">Embed Query</div>
+          <div class="pipe-sub">Same model</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">🔍</span>
+          <div class="pipe-label">Search</div>
+          <div class="pipe-sub">Top-K chunks</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">📊</span>
+          <div class="pipe-label">Rerank</div>
+          <div class="pipe-sub">Optional</div>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-box">
+          <span class="pipe-icon">✨</span>
+          <div class="pipe-label">Generate</div>
+          <div class="pipe-sub">LLM + context</div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <p><strong>Key insight:</strong> The embedding model used during ingestion and the one used at query time must be identical. Embeddings from different models live in incompatible vector spaces — mixing them silently destroys retrieval quality.</p>
+      </div>
+
+      <h3>Where Things Go Wrong</h3>
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Stage</th>
+            <th>Common Failure</th>
+            <th>Symptom</th>
+          </tr>
+          <tr>
+            <td>Chunking</td>
+            <td>Chunks too large or split mid-sentence</td>
+            <td>Retrieved chunks contain irrelevant noise</td>
+          </tr>
+          <tr>
+            <td>Embedding</td>
+            <td>Wrong model for domain</td>
+            <td>Semantically similar docs don't surface</td>
+          </tr>
+          <tr>
+            <td>Search</td>
+            <td>K too small, no filters</td>
+            <td>Answer misses key information</td>
+          </tr>
+          <tr>
+            <td>Prompt</td>
+            <td>Context not formatted well</td>
+            <td>LLM ignores retrieved content</td>
+          </tr>
+          <tr>
+            <td>Generation</td>
+            <td>Temperature too high</td>
+            <td>LLM drifts from retrieved context</td>
+          </tr>
+        </table>
+      </div>
+
+    </div>
+
+    <!-- Sub: Ingestion -->
+    <div id="pipeline-ingestion" class="subpanel">
+
+      <h2>Ingestion Pipeline</h2>
+      <p>This runs once at setup and again whenever your source documents change. Optimize it for correctness — latency doesn't matter here.</p>
+
+      <h3>Step 1 — Loading Documents</h3>
+      <p>Most frameworks include loaders for common formats. The goal is plain text with metadata preserved.</p>
+      <div class="code-label">python — loading multiple source types</div>
+      <pre><code><span class="kw">from</span> langchain_community.document_loaders <span class="kw">import</span> (
+    PyPDFLoader,         <span class="cm"># PDFs (text-based)</span>
+    WebBaseLoader,       <span class="cm"># Web pages</span>
+    CSVLoader,           <span class="cm"># CSV files</span>
+    UnstructuredMarkdownLoader  <span class="cm"># Markdown</span>
+)
+
+<span class="cm"># Load a PDF — returns one Document per page</span>
+pdf_docs = <span class="fn">PyPDFLoader</span>(<span class="str">"employee_handbook.pdf"</span>).<span class="fn">load</span>()
+
+<span class="cm"># Load a website</span>
+web_docs = <span class="fn">WebBaseLoader</span>(<span class="str">"https://docs.example.com/api"</span>).<span class="fn">load</span>()
+
+<span class="cm"># Combine sources</span>
+all_docs = pdf_docs + web_docs
+
+<span class="cm"># Each document has .page_content (text) and .metadata (dict)</span>
+<span class="fn">print</span>(all_docs[<span class="num">0</span>].metadata)
+<span class="cm"># {'source': 'employee_handbook.pdf', 'page': 0}</span></code></pre>
+
+      <h3>Step 2 — Chunking</h3>
+      <p>See the <strong>Chunking</strong> tab for strategies in depth. Recursive splitting is the most common starting point:</p>
+      <div class="code-label">python — recursive character splitting</div>
+      <pre><code><span class="kw">from</span> langchain.text_splitter <span class="kw">import</span> RecursiveCharacterTextSplitter
+
+splitter = <span class="fn">RecursiveCharacterTextSplitter</span>(
+    chunk_size=<span class="num">800</span>,        <span class="cm"># target characters per chunk</span>
+    chunk_overlap=<span class="num">100</span>,     <span class="cm"># overlap prevents context loss at boundaries</span>
+    separators=[<span class="str">"\n\n"</span>, <span class="str">"\n"</span>, <span class="str">". "</span>, <span class="str">" "</span>, <span class="str">""</span>]
+)
+
+chunks = splitter.<span class="fn">split_documents</span>(all_docs)
+<span class="fn">print</span>(<span class="fn">f</span><span class="str">"Split {len(all_docs)} docs into {len(chunks)} chunks"</span>)</code></pre>
+
+      <h3>Step 3 — Embedding</h3>
+      <div class="code-label">python — creating embeddings</div>
+      <pre><code><span class="kw">from</span> langchain_openai <span class="kw">import</span> OpenAIEmbeddings
+
+embeddings = <span class="fn">OpenAIEmbeddings</span>(model=<span class="str">"text-embedding-3-small"</span>)
+
+<span class="cm"># Test a single embedding</span>
+vector = embeddings.<span class="fn">embed_query</span>(<span class="str">"What is the parental leave policy?"</span>)
+<span class="fn">print</span>(<span class="fn">f</span><span class="str">"Vector dimensions: {len(vector)}"</span>)  <span class="cm"># 1536</span></code></pre>
+
+      <h3>Step 4 — Storing in a Vector DB</h3>
+      <div class="code-label">python — store chunks + embeddings in Chroma</div>
+      <pre><code><span class="kw">from</span> langchain_community.vectorstores <span class="kw">import</span> Chroma
+
+<span class="cm"># This embeds all chunks and writes to disk in one call</span>
+vectorstore = Chroma.<span class="fn">from_documents</span>(
+    documents=chunks,
+    embedding=embeddings,
+    persist_directory=<span class="str">"./chroma_db"</span>
+)
+
+<span class="fn">print</span>(<span class="fn">f</span><span class="str">"Stored {vectorstore._collection.count()} vectors"</span>)</code></pre>
+
+      <div class="callout brass">
+        <p><strong>Re-indexing strategy:</strong> When documents change, you can re-index everything (simple) or use document IDs to upsert only changed chunks (efficient). For most teams, full re-index nightly is fine until document count exceeds ~100k.</p>
+      </div>
+
+    </div>
+
+    <!-- Sub: Query-Time -->
+    <div id="pipeline-querytime" class="subpanel">
+
+      <h2>Query-Time Pipeline</h2>
+      <p>This runs on every user request. Optimize it for speed and quality — both matter in production.</p>
+
+      <h3>Step 1 — Embed the Query</h3>
+      <p>Use the exact same embedding model you used during ingestion. This is non-negotiable.</p>
+      <div class="code-label">python — embed query + search</div>
+      <pre><code><span class="cm"># Load the persisted vectorstore</span>
+vectorstore = <span class="fn">Chroma</span>(
+    persist_directory=<span class="str">"./chroma_db"</span>,
+    embedding_function=embeddings
+)
+
+<span class="cm"># Search — returns top 5 most similar chunks</span>
+query = <span class="str">"How many days of parental leave do I get?"</span>
+results = vectorstore.<span class="fn">similarity_search_with_score</span>(query, k=<span class="num">5</span>)
+
+<span class="kw">for</span> doc, score <span class="kw">in</span> results:
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Score: {score:.3f} | {doc.page_content[:120]}..."</span>)</code></pre>
+
+      <h3>Step 2 — Build the Prompt</h3>
+      <p>How you format the retrieved context in the prompt significantly affects answer quality. Always tell the model explicitly what to do if the context doesn't contain the answer.</p>
+      <div class="code-label">python — prompt template</div>
+      <pre><code><span class="kw">from</span> langchain_core.prompts <span class="kw">import</span> ChatPromptTemplate
+
+template = <span class="str">"""You are a helpful assistant for Canopy HR employees.
+Answer the question based ONLY on the context below.
+If the answer isn't in the context, say "I couldn't find that in the documentation."
+Do not make up information.
+
+Context:
+{context}
+
+Question: {question}
+
+Answer:"""</span>
+
+prompt = ChatPromptTemplate.<span class="fn">from_template</span>(template)</code></pre>
+
+      <h3>Step 3 — Generate the Answer</h3>
+      <div class="code-label">python — full retrieval + generation chain</div>
+      <pre><code><span class="kw">from</span> langchain_openai <span class="kw">import</span> ChatOpenAI
+<span class="kw">from</span> langchain_core.runnables <span class="kw">import</span> RunnablePassthrough
+<span class="kw">from</span> langchain_core.output_parsers <span class="kw">import</span> StrOutputParser
+
+llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+
+<span class="kw">def</span> <span class="fn">format_docs</span>(docs):
+    <span class="str">"""Join retrieved chunks into a single context string."""</span>
+    <span class="kw">return</span> <span class="str">"\n\n---\n\n"</span>.<span class="fn">join</span>(d.page_content <span class="kw">for</span> d <span class="kw">in</span> docs)
+
+retriever = vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">5</span>})
+
+chain = (
+    {<span class="str">"context"</span>: retriever | format_docs, <span class="str">"question"</span>: RunnablePassthrough()}
+    | prompt
+    | llm
+    | <span class="fn">StrOutputParser</span>()
+)
+
+answer = chain.<span class="fn">invoke</span>(<span class="str">"How many days of parental leave do I get?"</span>)
+<span class="fn">print</span>(answer)</code></pre>
+
+    </div>
+
+    <!-- Sub: Full Code -->
+    <div id="pipeline-fullcode" class="subpanel">
+
+      <h2>Minimal End-to-End RAG</h2>
+      <p>The complete working RAG system in one file. Copy this as a starting point for any project.</p>
+
+      <div class="code-label">python — rag_minimal.py</div>
+      <pre><code><span class="str">"""
+Minimal RAG system — indexes a PDF and answers questions about it.
+Requirements: pip install langchain langchain-openai langchain-community
+              chromadb pypdf openai
+"""</span>
+<span class="kw">import</span> os
+<span class="kw">from</span> langchain_community.document_loaders <span class="kw">import</span> PyPDFLoader
+<span class="kw">from</span> langchain.text_splitter <span class="kw">import</span> RecursiveCharacterTextSplitter
+<span class="kw">from</span> langchain_openai <span class="kw">import</span> OpenAIEmbeddings, ChatOpenAI
+<span class="kw">from</span> langchain_community.vectorstores <span class="kw">import</span> Chroma
+<span class="kw">from</span> langchain_core.prompts <span class="kw">import</span> ChatPromptTemplate
+<span class="kw">from</span> langchain_core.runnables <span class="kw">import</span> RunnablePassthrough
+<span class="kw">from</span> langchain_core.output_parsers <span class="kw">import</span> StrOutputParser
+
+os.environ[<span class="str">"OPENAI_API_KEY"</span>] = <span class="str">"sk-..."</span>
+
+<span class="cm"># ── INGESTION ──────────────────────────────────</span>
+docs = <span class="fn">PyPDFLoader</span>(<span class="str">"your_document.pdf"</span>).<span class="fn">load</span>()
+
+chunks = <span class="fn">RecursiveCharacterTextSplitter</span>(
+    chunk_size=<span class="num">800</span>, chunk_overlap=<span class="num">100</span>
+).<span class="fn">split_documents</span>(docs)
+
+embeddings = <span class="fn">OpenAIEmbeddings</span>(model=<span class="str">"text-embedding-3-small"</span>)
+db = Chroma.<span class="fn">from_documents</span>(chunks, embeddings, persist_directory=<span class="str">"./db"</span>)
+
+<span class="cm"># ── QUERY CHAIN ────────────────────────────────</span>
+prompt = ChatPromptTemplate.<span class="fn">from_template</span>(
+    <span class="str">"Answer based only on this context:\n{context}\n\nQuestion: {question}"</span>
+)
+
+chain = (
+    {<span class="str">"context"</span>: db.<span class="fn">as_retriever</span>() | (<span class="kw">lambda</span> docs: <span class="str">"\n\n"</span>.<span class="fn">join</span>(d.page_content <span class="kw">for</span> d <span class="kw">in</span> docs)),
+     <span class="str">"question"</span>: RunnablePassthrough()}
+    | prompt
+    | <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+    | <span class="fn">StrOutputParser</span>()
+)
+
+<span class="cm"># ── QUERY ──────────────────────────────────────</span>
+<span class="kw">while</span> <span class="kw">True</span>:
+    q = <span class="fn">input</span>(<span class="str">"\nAsk a question (or 'quit'): "</span>)
+    <span class="kw">if</span> q.lower() == <span class="str">"quit"</span>: <span class="kw">break</span>
+    <span class="fn">print</span>(<span class="str">"\n"</span> + chain.<span class="fn">invoke</span>(q))</code></pre>
+
+      <div class="callout">
+        <p><strong>Running it:</strong> Replace <code class="inline">your_document.pdf</code> with any PDF on your machine, set your OpenAI key, and run <code class="inline">python rag_minimal.py</code>. This is the foundation everything else builds on.</p>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 3: EMBEDDINGS
+════════════════════════════════════════════════ -->
+<div id="tab-embeddings" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// text as coordinates</div>
+      <h1>Embeddings:<br><em>Meaning as Numbers</em></h1>
+      <p>An embedding model converts text into a list of numbers — a coordinate in high-dimensional space — where proximity equals semantic similarity.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchSub('embeddings','concepts',this)">Concepts</button>
+      <button class="subtab" onclick="switchSub('embeddings','models',this)">Models</button>
+      <button class="subtab" onclick="switchSub('embeddings','practices',this)">Best Practices</button>
+    </div>
+
+    <!-- Concepts -->
+    <div id="embeddings-concepts" class="subpanel active">
+
+      <h2>What Is an Embedding?</h2>
+      <div class="card" style="border-left: 4px solid var(--accent-brass);">
+        <h3 style="margin-top:0;">The Latitude/Longitude Analogy</h3>
+        <p>Cities exist in physical space and we describe their location with two numbers: latitude and longitude. "Paris" and "Lyon" have coordinates that are close together. "Paris" and "Tokyo" have coordinates far apart.</p>
+        <p>Embeddings do the same for meaning. "Dog" and "Puppy" have similar coordinates. "Dog" and "Invoice" do not. Except instead of two dimensions, embedding models use 384 to 3,072 dimensions — enough to capture subtle shades of meaning.</p>
+      </div>
+
+      <h3>How They're Created</h3>
+      <p>Embedding models are trained on massive amounts of text. Through the training process they learn to place text with similar meaning near each other and dissimilar text far apart. The result is a function: <code class="inline">text → [float, float, ..., float]</code>.</p>
+
+      <h3>Similarity Search</h3>
+      <p>To find the most relevant chunks for a query, we compute the similarity between the query vector and every stored chunk vector. The standard metric is <strong>cosine similarity</strong> — it measures the angle between two vectors, regardless of their length.</p>
+
+      <div class="code-label">python — computing similarity manually</div>
+      <pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+<span class="kw">def</span> <span class="fn">cosine_similarity</span>(a, b):
+    <span class="kw">return</span> np.<span class="fn">dot</span>(a, b) / (np.<span class="fn">linalg.norm</span>(a) * np.<span class="fn">linalg.norm</span>(b))
+
+<span class="cm"># Two similar sentences</span>
+v1 = embeddings.<span class="fn">embed_query</span>(<span class="str">"How do I reset my password?"</span>)
+v2 = embeddings.<span class="fn">embed_query</span>(<span class="str">"Steps to change my account password"</span>)
+v3 = embeddings.<span class="fn">embed_query</span>(<span class="str">"What is the company's revenue?"</span>)
+
+<span class="fn">print</span>(<span class="fn">cosine_similarity</span>(v1, v2))  <span class="cm"># ~0.93 (very similar)</span>
+<span class="fn">print</span>(<span class="fn">cosine_similarity</span>(v1, v3))  <span class="cm"># ~0.61 (dissimilar)</span></code></pre>
+
+      <h3>Bi-encoders vs. Cross-encoders</h3>
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th></th>
+            <th>Bi-encoder (Embedding Model)</th>
+            <th>Cross-encoder (Re-ranker)</th>
+          </tr>
+          <tr>
+            <td><strong>How it works</strong></td>
+            <td>Encodes query and document separately</td>
+            <td>Encodes query + document together</td>
+          </tr>
+          <tr>
+            <td><strong>Speed</strong></td>
+            <td>Fast — pre-compute document vectors</td>
+            <td>Slow — must run on every query-doc pair</td>
+          </tr>
+          <tr>
+            <td><strong>Accuracy</strong></td>
+            <td>Good for retrieval at scale</td>
+            <td>More accurate — sees full interaction</td>
+          </tr>
+          <tr>
+            <td><strong>Use case</strong></td>
+            <td>First-pass retrieval (get top 20)</td>
+            <td>Re-ranking (select top 3 from 20)</td>
+          </tr>
+          <tr>
+            <td><strong>Examples</strong></td>
+            <td>text-embedding-3-small, BGE, E5</td>
+            <td>Cohere Rerank, ms-marco-MiniLM</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout">
+        <p><strong>The standard pattern:</strong> Use a bi-encoder for fast retrieval of the top 20 candidates, then a cross-encoder to re-score and select the best 3–5. You get the speed of bi-encoders with the accuracy of cross-encoders.</p>
+      </div>
+
+    </div>
+
+    <!-- Models -->
+    <div id="embeddings-models" class="subpanel">
+
+      <h2>Choosing an Embedding Model</h2>
+      <p>The right model depends on your language, hosting preferences, document length, and accuracy requirements. Here are the major options in 2026:</p>
+
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Model</th>
+            <th>Dims</th>
+            <th>Max Tokens</th>
+            <th>Hosting</th>
+            <th>Best For</th>
+          </tr>
+          <tr>
+            <td><strong>text-embedding-3-small</strong></td>
+            <td>1536</td>
+            <td>8,191</td>
+            <td>OpenAI API</td>
+            <td>General purpose, cost-effective default</td>
+          </tr>
+          <tr>
+            <td><strong>text-embedding-3-large</strong></td>
+            <td>3072</td>
+            <td>8,191</td>
+            <td>OpenAI API</td>
+            <td>Higher accuracy, worth the extra cost</td>
+          </tr>
+          <tr>
+            <td><strong>Cohere embed-v4</strong></td>
+            <td>1024</td>
+            <td>512</td>
+            <td>Cohere API</td>
+            <td>Multimodal (text + images), multilingual</td>
+          </tr>
+          <tr>
+            <td><strong>voyage-3-large</strong></td>
+            <td>1024</td>
+            <td>32,000</td>
+            <td>Voyage API</td>
+            <td>Long documents, code-heavy content</td>
+          </tr>
+          <tr>
+            <td><strong>BAAI/bge-large-en-v1.5</strong></td>
+            <td>1024</td>
+            <td>512</td>
+            <td>Self-hosted</td>
+            <td>Privacy, no API costs, strong quality</td>
+          </tr>
+          <tr>
+            <td><strong>nomic-embed-text-v2</strong></td>
+            <td>768</td>
+            <td>8,192</td>
+            <td>Self-hosted / API</td>
+            <td>Open weights, long context, MRL support</td>
+          </tr>
+          <tr>
+            <td><strong>all-MiniLM-L6-v2</strong></td>
+            <td>384</td>
+            <td>256</td>
+            <td>Self-hosted</td>
+            <td>Fastest local option, good for prototypes</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout brass">
+        <p><strong>MTEB Leaderboard:</strong> The Massive Text Embedding Benchmark ranks models across dozens of retrieval tasks. Check <code class="inline">huggingface.co/spaces/mteb/leaderboard</code> for current rankings — but always benchmark on your own data, as domain matters.</p>
+      </div>
+
+      <h3>OpenAI — API-based</h3>
+      <div class="code-label">python — openai embeddings</div>
+      <pre><code><span class="kw">from</span> openai <span class="kw">import</span> OpenAI
+
+client = <span class="fn">OpenAI</span>()
+
+<span class="cm"># Single text</span>
+response = client.embeddings.<span class="fn">create</span>(
+    input=<span class="str">"What is the refund policy?"</span>,
+    model=<span class="str">"text-embedding-3-small"</span>
+)
+vector = response.data[<span class="num">0</span>].embedding  <span class="cm"># list of 1536 floats</span>
+
+<span class="cm"># Batch embedding (much cheaper per token)</span>
+texts = [<span class="str">"chunk 1 content..."</span>, <span class="str">"chunk 2 content..."</span>, <span class="str">"chunk 3..."</span>]
+response = client.embeddings.<span class="fn">create</span>(input=texts, model=<span class="str">"text-embedding-3-small"</span>)
+vectors = [d.embedding <span class="kw">for</span> d <span class="kw">in</span> response.data]
+
+<span class="cm"># Dimensionality reduction (save storage, minor quality loss)</span>
+response = client.embeddings.<span class="fn">create</span>(
+    input=<span class="str">"Your text here"</span>,
+    model=<span class="str">"text-embedding-3-large"</span>,
+    dimensions=<span class="num">512</span>   <span class="cm"># reduce from 3072 to 512</span>
+)</code></pre>
+
+      <h3>sentence-transformers — Local/Self-hosted</h3>
+      <div class="code-label">python — local embeddings with sentence-transformers</div>
+      <pre><code><span class="kw">from</span> sentence_transformers <span class="kw">import</span> SentenceTransformer
+
+<span class="cm"># Downloads model on first run (~430 MB for bge-large)</span>
+model = <span class="fn">SentenceTransformer</span>(<span class="str">"BAAI/bge-large-en-v1.5"</span>)
+
+<span class="cm"># BGE models work best with a query prefix</span>
+query = <span class="str">"Represent this sentence for searching relevant passages: "</span> + \
+        <span class="str">"How many vacation days do employees get?"</span>
+passages = [<span class="str">"Employees receive 20 days of PTO..."</span>, <span class="str">"The kitchen is on the 3rd floor..."</span>]
+
+query_vec = model.<span class="fn">encode</span>(query, normalize_embeddings=<span class="kw">True</span>)
+passage_vecs = model.<span class="fn">encode</span>(passages, normalize_embeddings=<span class="kw">True</span>)
+
+<span class="cm"># Dot product of normalized vectors = cosine similarity</span>
+scores = query_vec @ passage_vecs.T
+<span class="fn">print</span>(scores)  <span class="cm"># [0.87, 0.21]</span></code></pre>
+
+    </div>
+
+    <!-- Best Practices -->
+    <div id="embeddings-practices" class="subpanel">
+
+      <h2>Embedding Best Practices</h2>
+
+      <h3>1. Never mix embedding models</h3>
+      <div class="card">
+        <p>This is the most common RAG mistake. If you embed your documents with <code class="inline">text-embedding-3-small</code> and then update to <code class="inline">text-embedding-3-large</code>, you must re-embed everything. Mixing models produces garbage results — the vectors live in incompatible spaces.</p>
+        <p>Store your embedding model name as metadata in your vector DB so you always know which model was used:</p>
+        <div class="code-label">python — version your embedding model</div>
+        <pre><code>EMBED_MODEL = <span class="str">"text-embedding-3-small"</span>
+EMBED_VERSION = <span class="str">"v1"</span>   <span class="cm"># bump when you change models</span>
+
+<span class="cm"># Tag every chunk with the model version</span>
+<span class="kw">for</span> chunk <span class="kw">in</span> chunks:
+    chunk.metadata[<span class="str">"embed_model"</span>] = EMBED_MODEL
+    chunk.metadata[<span class="str">"embed_version"</span>] = EMBED_VERSION</code></pre>
+      </div>
+
+      <h3>2. Benchmark on your own data</h3>
+      <p>MTEB rankings test on public datasets. Your private domain may behave differently. Build a small test set of 30–50 question/answer pairs and measure retrieval hit rate (does the correct chunk appear in top-5 results?) before committing to a model.</p>
+
+      <h3>3. Normalize vectors</h3>
+      <p>Cosine similarity requires normalized vectors (unit length). Most vector databases handle this internally, but if you're computing similarity yourself, always normalize:</p>
+      <div class="code-label">python — normalize vectors</div>
+      <pre><code><span class="kw">import</span> numpy <span class="kw">as</span> np
+
+<span class="kw">def</span> <span class="fn">normalize</span>(vec):
+    norm = np.<span class="fn">linalg.norm</span>(vec)
+    <span class="kw">return</span> vec / norm <span class="kw">if</span> norm > <span class="num">0</span> <span class="kw">else</span> vec
+
+<span class="cm"># After normalization, dot product == cosine similarity</span>
+a = <span class="fn">normalize</span>(np.<span class="fn">array</span>(vec_a))
+b = <span class="fn">normalize</span>(np.<span class="fn">array</span>(vec_b))
+similarity = np.<span class="fn">dot</span>(a, b)</code></pre>
+
+      <h3>4. Consider document prefixes for asymmetric retrieval</h3>
+      <p>Models like BGE and E5 are trained for asymmetric retrieval — the query and the passage are different types of text. Use their recommended prefixes:</p>
+
+      <div class="table-wrap">
+        <table>
+          <tr><th>Model</th><th>Query Prefix</th><th>Passage Prefix</th></tr>
+          <tr><td>BGE</td><td><code class="inline">Represent this sentence for searching relevant passages: </code></td><td>(none needed)</td></tr>
+          <tr><td>E5</td><td><code class="inline">query: </code></td><td><code class="inline">passage: </code></td></tr>
+          <tr><td>OpenAI / Cohere</td><td>(no prefix needed)</td><td>(no prefix needed)</td></tr>
+        </table>
+      </div>
+
+      <h3>5. Mind context window limits</h3>
+      <p>Most embedding models have a 512–8,191 token limit. Text longer than this gets truncated silently. Your chunk size must stay within these limits — chunk at around 75% of the model's max to leave room for the tokenizer's overhead.</p>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 4: VECTOR DATABASES
+════════════════════════════════════════════════ -->
+<div id="tab-vectordbs" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// storage + search</div>
+      <h1>Vector Databases:<br><em>Finding Needles Fast</em></h1>
+      <p>A vector database is a search engine for meaning. It stores millions of embedding vectors and finds the nearest ones to a query vector in milliseconds.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchSub('vectordbs','vdboverview',this)">Overview</button>
+      <button class="subtab" onclick="switchSub('vectordbs','chroma',this)">Chroma</button>
+      <button class="subtab" onclick="switchSub('vectordbs','pinecone',this)">Pinecone</button>
+      <button class="subtab" onclick="switchSub('vectordbs','pgvector',this)">pgvector</button>
+      <button class="subtab" onclick="switchSub('vectordbs','qdrant',this)">Qdrant</button>
+    </div>
+
+    <!-- Overview -->
+    <div id="vectordbs-vdboverview" class="subpanel active">
+
+      <h2>How Vector Search Works</h2>
+      <p>You can't do exact nearest-neighbor search at scale — comparing a query to a million vectors linearly takes too long. Vector databases use <strong>Approximate Nearest Neighbor (ANN)</strong> algorithms that trade a tiny bit of accuracy for a massive speed gain.</p>
+
+      <div class="card" style="border-left: 4px solid var(--accent-brass);">
+        <h3 style="margin-top:0;">HNSW — The Standard Algorithm</h3>
+        <p>Hierarchical Navigable Small World (HNSW) builds a multi-layer graph where vectors are connected to their nearest neighbors. Search starts at the top (sparse) layer and progressively zooms in, following connections toward the query vector. It achieves ~99% recall at &lt;10ms query time on millions of vectors.</p>
+        <p>Most vector databases use HNSW or a variant. Key parameters: <code class="inline">M</code> (connections per node, higher = more accurate + slower build) and <code class="inline">ef_construction</code> (search scope during build, higher = better index quality).</p>
+      </div>
+
+      <h2>Comparison Table</h2>
+
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Database</th>
+            <th>Type</th>
+            <th>Deployment</th>
+            <th>Hybrid Search</th>
+            <th>Best For</th>
+          </tr>
+          <tr>
+            <td><strong>Chroma</strong></td>
+            <td>Embedded</td>
+            <td>Local / Docker</td>
+            <td>No</td>
+            <td>Prototyping, dev, small datasets</td>
+          </tr>
+          <tr>
+            <td><strong>Pinecone</strong></td>
+            <td>Managed cloud</td>
+            <td>SaaS only</td>
+            <td>Yes (sparse+dense)</td>
+            <td>Zero-ops production, fast setup</td>
+          </tr>
+          <tr>
+            <td><strong>Qdrant</strong></td>
+            <td>Standalone server</td>
+            <td>Self-hosted / Cloud</td>
+            <td>Yes</td>
+            <td>Performance-critical, Rust-based</td>
+          </tr>
+          <tr>
+            <td><strong>Weaviate</strong></td>
+            <td>Standalone server</td>
+            <td>Self-hosted / Cloud</td>
+            <td>Yes (BM25 built-in)</td>
+            <td>GraphQL API, multi-modal</td>
+          </tr>
+          <tr>
+            <td><strong>pgvector</strong></td>
+            <td>Postgres extension</td>
+            <td>Existing Postgres</td>
+            <td>Yes (with pg_sparse)</td>
+            <td>Already on Postgres, no new infra</td>
+          </tr>
+          <tr>
+            <td><strong>Milvus</strong></td>
+            <td>Distributed</td>
+            <td>Self-hosted / Cloud</td>
+            <td>Yes</td>
+            <td>Billion-scale, enterprise</td>
+          </tr>
+        </table>
+      </div>
+
+      <h3>How to Choose</h3>
+      <div class="card-grid">
+        <div class="card" style="margin-bottom:0;">
+          <h4 style="margin-top:0;">Prototyping / &lt; 100k docs</h4>
+          <p style="font-size:0.9rem;">Start with <strong>Chroma</strong>. Zero setup, runs in-process. Swap later with minimal code changes.</p>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h4 style="margin-top:0;">Production, no ops team</h4>
+          <p style="font-size:0.9rem;"><strong>Pinecone Serverless</strong> or <strong>Qdrant Cloud</strong>. Fully managed, pay-per-use.</p>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h4 style="margin-top:0;">Already using Postgres</h4>
+          <p style="font-size:0.9rem;"><strong>pgvector</strong>. No new infrastructure, full SQL for metadata filtering, ACID transactions.</p>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h4 style="margin-top:0;">High performance / control</h4>
+          <p style="font-size:0.9rem;"><strong>Qdrant</strong> self-hosted. Rust engine, best-in-class throughput, binary quantization support.</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Chroma -->
+    <div id="vectordbs-chroma" class="subpanel">
+
+      <h2>Chroma <span class="badge green">Best for Dev</span></h2>
+      <p>Chroma is an open-source, in-process vector database. No server to run — it either lives in memory or persists to a local folder. Perfect for getting started.</p>
+
+      <div class="code-label">bash — install</div>
+      <pre><code>pip install chromadb langchain-community</code></pre>
+
+      <div class="code-label">python — chroma usage</div>
+      <pre><code><span class="kw">import</span> chromadb
+<span class="kw">from</span> chromadb.utils <span class="kw">import</span> embedding_functions
+
+<span class="cm"># In-memory (data lost on exit)</span>
+client = chromadb.<span class="fn">Client</span>()
+
+<span class="cm"># Persistent (saves to disk)</span>
+client = chromadb.<span class="fn">PersistentClient</span>(path=<span class="str">"./chroma_db"</span>)
+
+<span class="cm"># Use OpenAI embeddings</span>
+openai_ef = embedding_functions.<span class="fn">OpenAIEmbeddingFunction</span>(
+    api_key=<span class="str">"sk-..."</span>,
+    model_name=<span class="str">"text-embedding-3-small"</span>
+)
+
+collection = client.<span class="fn">get_or_create_collection</span>(
+    name=<span class="str">"company_docs"</span>,
+    embedding_function=openai_ef,
+    metadata={<span class="str">"hnsw:space"</span>: <span class="str">"cosine"</span>}
+)
+
+<span class="cm"># Add documents</span>
+collection.<span class="fn">add</span>(
+    ids=[<span class="str">"doc-1"</span>, <span class="str">"doc-2"</span>],
+    documents=[<span class="str">"Employees get 20 PTO days per year."</span>,
+               <span class="str">"The office is located at 123 Main St."</span>],
+    metadatas=[{<span class="str">"source"</span>: <span class="str">"handbook.pdf"</span>, <span class="str">"page"</span>: <span class="num">12</span>},
+               {<span class="str">"source"</span>: <span class="str">"onboarding.pdf"</span>, <span class="str">"page"</span>: <span class="num">3</span>}]
+)
+
+<span class="cm"># Query with metadata filter</span>
+results = collection.<span class="fn">query</span>(
+    query_texts=[<span class="str">"How many vacation days do I get?"</span>],
+    n_results=<span class="num">3</span>,
+    where={<span class="str">"source"</span>: <span class="str">"handbook.pdf"</span>}   <span class="cm"># filter by metadata</span>
+)
+
+<span class="kw">for</span> doc, distance <span class="kw">in</span> <span class="fn">zip</span>(results[<span class="str">"documents"</span>][<span class="num">0</span>], results[<span class="str">"distances"</span>][<span class="num">0</span>]):
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"[{distance:.3f}] {doc}"</span>)</code></pre>
+
+      <div class="callout rose">
+        <p><strong>Chroma's limitation:</strong> It doesn't support hybrid search (BM25 + vector). For production systems needing keyword matching, move to Qdrant, Weaviate, or pgvector with pg_sparse.</p>
+      </div>
+
+    </div>
+
+    <!-- Pinecone -->
+    <div id="vectordbs-pinecone" class="subpanel">
+
+      <h2>Pinecone <span class="badge blue">Best Managed</span></h2>
+      <p>Pinecone is a fully managed vector database. No infrastructure to run — create an index via the dashboard or API and start upserting vectors. Their serverless tier eliminates idle costs.</p>
+
+      <div class="code-label">bash — install</div>
+      <pre><code>pip install pinecone</code></pre>
+
+      <div class="code-label">python — pinecone serverless</div>
+      <pre><code><span class="kw">from</span> pinecone <span class="kw">import</span> Pinecone, ServerlessSpec
+
+pc = <span class="fn">Pinecone</span>(api_key=<span class="str">"your-api-key"</span>)
+
+<span class="cm"># Create serverless index</span>
+pc.<span class="fn">create_index</span>(
+    name=<span class="str">"company-docs"</span>,
+    dimension=<span class="num">1536</span>,      <span class="cm"># must match your embedding model</span>
+    metric=<span class="str">"cosine"</span>,
+    spec=<span class="fn">ServerlessSpec</span>(cloud=<span class="str">"aws"</span>, region=<span class="str">"us-east-1"</span>)
+)
+
+index = pc.<span class="fn">Index</span>(<span class="str">"company-docs"</span>)
+
+<span class="cm"># Upsert with metadata</span>
+index.<span class="fn">upsert</span>(vectors=[
+    {
+        <span class="str">"id"</span>: <span class="str">"handbook-p12-c0"</span>,
+        <span class="str">"values"</span>: vector,          <span class="cm"># your embedding vector</span>
+        <span class="str">"metadata"</span>: {
+            <span class="str">"text"</span>: <span class="str">"Employees receive 20 days of PTO..."</span>,
+            <span class="str">"source"</span>: <span class="str">"handbook.pdf"</span>,
+            <span class="str">"department"</span>: <span class="str">"HR"</span>,
+            <span class="str">"page"</span>: <span class="num">12</span>
+        }
+    }
+])
+
+<span class="cm"># Query with metadata filter</span>
+results = index.<span class="fn">query</span>(
+    vector=query_vector,
+    top_k=<span class="num">5</span>,
+    include_metadata=<span class="kw">True</span>,
+    filter={<span class="str">"department"</span>: {<span class="str">"$eq"</span>: <span class="str">"HR"</span>}}
+)
+
+<span class="kw">for</span> match <span class="kw">in</span> results[<span class="str">"matches"</span>]:
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"[{match['score']:.3f}] {match['metadata']['text'][:80]}"</span>)</code></pre>
+
+    </div>
+
+    <!-- pgvector -->
+    <div id="vectordbs-pgvector" class="subpanel">
+
+      <h2>pgvector <span class="badge amber">Best for Postgres Users</span></h2>
+      <p>pgvector adds vector storage and ANN search to PostgreSQL. If your application already runs on Postgres (and most do), this is the lowest-friction option — no new database to operate.</p>
+
+      <div class="code-label">sql — setup</div>
+      <pre><code><span class="cm">-- Enable the extension</span>
+<span class="kw">CREATE EXTENSION</span> vector;
+
+<span class="cm">-- Create a table with a vector column</span>
+<span class="kw">CREATE TABLE</span> documents (
+    id          <span class="fn">SERIAL PRIMARY KEY</span>,
+    content     <span class="fn">TEXT NOT NULL</span>,
+    source      <span class="fn">TEXT</span>,
+    page_num    <span class="fn">INTEGER</span>,
+    embedding   vector(<span class="num">1536</span>)   <span class="cm">-- 1536 dims for text-embedding-3-small</span>
+);
+
+<span class="cm">-- Build HNSW index (faster queries, slower inserts)</span>
+<span class="kw">CREATE INDEX</span> ON documents
+<span class="kw">USING</span> <span class="fn">hnsw</span> (embedding vector_cosine_ops)
+<span class="kw">WITH</span> (m = <span class="num">16</span>, ef_construction = <span class="num">64</span>);</code></pre>
+
+      <div class="code-label">sql — semantic search</div>
+      <pre><code><span class="cm">-- Find 5 most similar documents to a query vector</span>
+<span class="kw">SELECT</span>
+    id,
+    content,
+    source,
+    <span class="num">1</span> - (embedding &lt;=&gt; $<span class="num">1</span>::vector) <span class="kw">AS</span> similarity
+<span class="kw">FROM</span> documents
+<span class="kw">WHERE</span> source = <span class="str">'handbook.pdf'</span>          <span class="cm">-- standard SQL filter</span>
+<span class="kw">ORDER BY</span> embedding &lt;=&gt; $<span class="num">1</span>::vector       <span class="cm">-- cosine distance (lower = more similar)</span>
+<span class="kw">LIMIT</span> <span class="num">5</span>;</code></pre>
+
+      <div class="code-label">python — using pgvector with psycopg2</div>
+      <pre><code><span class="kw">import</span> psycopg2
+<span class="kw">from</span> pgvector.psycopg2 <span class="kw">import</span> register_vector
+<span class="kw">import</span> numpy <span class="kw">as</span> np
+
+conn = psycopg2.<span class="fn">connect</span>(<span class="str">"postgresql://user:pass@localhost/mydb"</span>)
+<span class="fn">register_vector</span>(conn)
+
+<span class="cm"># Insert a document with its embedding</span>
+<span class="kw">with</span> conn.<span class="fn">cursor</span>() <span class="kw">as</span> cur:
+    cur.<span class="fn">execute</span>(
+        <span class="str">"INSERT INTO documents (content, source, embedding) VALUES (%s, %s, %s)"</span>,
+        (<span class="str">"Employees get 20 PTO days..."</span>, <span class="str">"handbook.pdf"</span>, np.<span class="fn">array</span>(vector))
+    )
+    conn.<span class="fn">commit</span>()
+
+<span class="cm"># Query</span>
+<span class="kw">with</span> conn.<span class="fn">cursor</span>() <span class="kw">as</span> cur:
+    cur.<span class="fn">execute</span>(
+        <span class="str">"""SELECT content, 1-(embedding &lt;=&gt; %s) AS sim
+           FROM documents ORDER BY embedding &lt;=&gt; %s LIMIT 5"""</span>,
+        (np.<span class="fn">array</span>(query_vector), np.<span class="fn">array</span>(query_vector))
+    )
+    rows = cur.<span class="fn">fetchall</span>()</code></pre>
+
+      <div class="callout">
+        <p><strong>pgvector via LangChain:</strong> <code class="inline">from langchain_community.vectorstores import PGVector</code> — works like Chroma but stores in your Postgres instance. Great for teams that want one database to rule them all.</p>
+      </div>
+
+    </div>
+
+    <!-- Qdrant -->
+    <div id="vectordbs-qdrant" class="subpanel">
+
+      <h2>Qdrant <span class="badge rose">Best Performance</span></h2>
+      <p>Qdrant is a Rust-based vector database built for speed. It supports advanced filtering, binary quantization (huge memory savings), and built-in hybrid search. Available self-hosted or managed cloud.</p>
+
+      <div class="code-label">bash — run locally with docker</div>
+      <pre><code>docker run -p 6333:6333 qdrant/qdrant</code></pre>
+
+      <div class="code-label">python — qdrant usage</div>
+      <pre><code><span class="kw">from</span> qdrant_client <span class="kw">import</span> QdrantClient
+<span class="kw">from</span> qdrant_client.models <span class="kw">import</span> Distance, VectorParams, PointStruct
+
+client = <span class="fn">QdrantClient</span>(host=<span class="str">"localhost"</span>, port=<span class="num">6333</span>)
+
+<span class="cm"># Create collection</span>
+client.<span class="fn">create_collection</span>(
+    collection_name=<span class="str">"company_docs"</span>,
+    vectors_config=<span class="fn">VectorParams</span>(size=<span class="num">1536</span>, distance=Distance.<span class="fn">COSINE</span>),
+)
+
+<span class="cm"># Upsert points</span>
+client.<span class="fn">upsert</span>(
+    collection_name=<span class="str">"company_docs"</span>,
+    points=[
+        <span class="fn">PointStruct</span>(
+            id=<span class="num">1</span>,
+            vector=vector,
+            payload={<span class="str">"text"</span>: <span class="str">"Employees receive 20 PTO days..."</span>,
+                     <span class="str">"source"</span>: <span class="str">"handbook.pdf"</span>,
+                     <span class="str">"department"</span>: <span class="str">"HR"</span>}
+        )
+    ]
+)
+
+<span class="cm"># Search with payload filter</span>
+<span class="kw">from</span> qdrant_client.models <span class="kw">import</span> Filter, FieldCondition, MatchValue
+
+results = client.<span class="fn">search</span>(
+    collection_name=<span class="str">"company_docs"</span>,
+    query_vector=query_vector,
+    limit=<span class="num">5</span>,
+    query_filter=<span class="fn">Filter</span>(
+        must=[<span class="fn">FieldCondition</span>(key=<span class="str">"department"</span>, match=<span class="fn">MatchValue</span>(value=<span class="str">"HR"</span>))]
+    )
+)
+
+<span class="kw">for</span> hit <span class="kw">in</span> results:
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"[{hit.score:.3f}] {hit.payload['text'][:80]}"</span>)</code></pre>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 5: CHUNKING
+════════════════════════════════════════════════ -->
+<div id="tab-chunking" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// splitting knowledge</div>
+      <h1>Chunking:<br><em>The Highest-Leverage Decision</em></h1>
+      <p>How you split your documents into retrievable pieces affects answer quality more than almost any other choice. Too big and you retrieve noise. Too small and you lose context.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchSub('chunking','strategies',this)">Strategies</button>
+      <button class="subtab" onclick="switchSub('chunking','code',this)">Code Examples</button>
+      <button class="subtab" onclick="switchSub('chunking','mistakes',this)">Common Mistakes</button>
+    </div>
+
+    <!-- Strategies -->
+    <div id="chunking-strategies" class="subpanel active">
+
+      <h2>Five Chunking Strategies</h2>
+
+      <div class="card">
+        <h3 style="margin-top:0;">1. Fixed-Size Chunking</h3>
+        <div class="tag">Simplest</div>
+        <p style="margin-top:10px;">Split every N characters or tokens, regardless of content structure. Fast and predictable, but often cuts sentences mid-thought.</p>
+        <p><strong>Use when:</strong> Content is uniform (e.g. log entries, structured records) or as a quick baseline to benchmark against.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">2. Recursive Character Splitting</h3>
+        <div class="tag blue">Most Common</div>
+        <p style="margin-top:10px;">Tries to split at paragraph breaks first, then line breaks, then sentence endings, then words. Only splits mid-word as a last resort. Respects natural text structure while still hitting a target size.</p>
+        <p><strong>Use when:</strong> General-purpose — prose documents, articles, FAQs, anything that isn't highly structured.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">3. Semantic Chunking</h3>
+        <div class="tag">Higher Quality</div>
+        <p style="margin-top:10px;">Splits based on a drop in embedding similarity between consecutive sentences. If two adjacent sentences have low similarity, that's a topic boundary — split there. Each chunk contains topically coherent content.</p>
+        <p><strong>Use when:</strong> Documents cover multiple topics within a single file. Adds embedding API cost at index time.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">4. Document-Aware Splitting</h3>
+        <div class="tag green">Best for Structured Docs</div>
+        <p style="margin-top:10px;">Respects document structure — Markdown headers, HTML sections, Python functions. Splits at semantic boundaries defined by the document format itself.</p>
+        <p><strong>Use when:</strong> Documents have clear structural hierarchy: README files, API docs, technical manuals, HTML pages.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">5. Parent-Child Chunking</h3>
+        <div class="tag rose">Advanced</div>
+        <p style="margin-top:10px;">Index small chunks for precise retrieval, but when a chunk is retrieved, return its larger parent chunk to the LLM for full context. Combines the precision of small chunks with the richness of larger context windows.</p>
+        <p><strong>Use when:</strong> Small chunks retrieve well but lose context when given to the LLM. Requires a retriever that can fetch parent documents.</p>
+      </div>
+
+      <div class="section-divider"></div>
+
+      <h2>Chunk Size Guidelines</h2>
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Chunk Size</th>
+            <th>Tokens (approx)</th>
+            <th>Pros</th>
+            <th>Cons</th>
+          </tr>
+          <tr>
+            <td>200–400 chars</td>
+            <td>~50–100 tokens</td>
+            <td>Very precise retrieval</td>
+            <td>Loses context, may not be self-contained</td>
+          </tr>
+          <tr>
+            <td><strong>600–1000 chars</strong></td>
+            <td><strong>~150–250 tokens</strong></td>
+            <td><strong>Good balance — most common sweet spot</strong></td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>1500–2500 chars</td>
+            <td>~375–625 tokens</td>
+            <td>Rich context per chunk</td>
+            <td>Less precise retrieval, dilutes relevance</td>
+          </tr>
+          <tr>
+            <td>&gt; 4000 chars</td>
+            <td>&gt; 1000 tokens</td>
+            <td>Very rich context</td>
+            <td>Wastes LLM context window, slow generation</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout brass">
+        <p><strong>Overlap matters:</strong> Always add an overlap of 10–15% of chunk size (e.g., 100 chars overlap for 800-char chunks). This prevents losing information that falls across chunk boundaries — like the first sentence of a paragraph that continues from the previous chunk.</p>
+      </div>
+
+    </div>
+
+    <!-- Code -->
+    <div id="chunking-code" class="subpanel">
+
+      <h3>Recursive Splitting — The Default</h3>
+      <div class="code-label">python — recursive character splitter</div>
+      <pre><code><span class="kw">from</span> langchain.text_splitter <span class="kw">import</span> RecursiveCharacterTextSplitter
+
+splitter = <span class="fn">RecursiveCharacterTextSplitter</span>(
+    chunk_size=<span class="num">800</span>,
+    chunk_overlap=<span class="num">100</span>,
+    separators=[<span class="str">"\n\n"</span>, <span class="str">"\n"</span>, <span class="str">". "</span>, <span class="str">", "</span>, <span class="str">" "</span>, <span class="str">""</span>],
+    length_function=<span class="fn">len</span>,
+    is_separator_regex=<span class="kw">False</span>
+)
+
+chunks = splitter.<span class="fn">split_documents</span>(docs)
+
+<span class="cm"># Inspect chunk sizes to verify</span>
+sizes = [<span class="fn">len</span>(c.page_content) <span class="kw">for</span> c <span class="kw">in</span> chunks]
+<span class="fn">print</span>(<span class="fn">f</span><span class="str">"Min: {min(sizes)}, Max: {max(sizes)}, Avg: {sum(sizes)//len(sizes)}"</span>)</code></pre>
+
+      <h3>Markdown-Aware Splitting</h3>
+      <div class="code-label">python — markdown header splitting</div>
+      <pre><code><span class="kw">from</span> langchain.text_splitter <span class="kw">import</span> MarkdownHeaderTextSplitter
+
+headers_to_split_on = [
+    (<span class="str">"#"</span>, <span class="str">"Header 1"</span>),
+    (<span class="str">"##"</span>, <span class="str">"Header 2"</span>),
+    (<span class="str">"###"</span>, <span class="str">"Header 3"</span>),
+]
+
+splitter = <span class="fn">MarkdownHeaderTextSplitter</span>(
+    headers_to_split_on=headers_to_split_on,
+    strip_headers=<span class="kw">False</span>   <span class="cm"># keep headers in the chunk text</span>
+)
+
+md_chunks = splitter.<span class="fn">split_text</span>(markdown_content)
+
+<span class="cm"># Each chunk has metadata with the header hierarchy</span>
+<span class="cm"># {'Header 1': 'Installation', 'Header 2': 'Requirements'}</span></code></pre>
+
+      <h3>Semantic Chunking</h3>
+      <div class="code-label">python — splits at topic boundaries</div>
+      <pre><code><span class="kw">from</span> langchain_experimental.text_splitter <span class="kw">import</span> SemanticChunker
+<span class="kw">from</span> langchain_openai <span class="kw">import</span> OpenAIEmbeddings
+
+chunker = <span class="fn">SemanticChunker</span>(
+    <span class="fn">OpenAIEmbeddings</span>(model=<span class="str">"text-embedding-3-small"</span>),
+    <span class="cm"># Split where similarity drops below the 85th percentile</span>
+    breakpoint_threshold_type=<span class="str">"percentile"</span>,
+    breakpoint_threshold_amount=<span class="num">85</span>
+)
+
+chunks = chunker.<span class="fn">split_documents</span>(docs)
+
+<span class="cm"># Note: more expensive — calls embedding API during chunking</span></code></pre>
+
+      <h3>Enriching Chunk Metadata</h3>
+      <p>Metadata attached to chunks enables powerful filtering at retrieval time. Add it during ingestion:</p>
+      <div class="code-label">python — metadata enrichment</div>
+      <pre><code><span class="kw">import</span> re
+<span class="kw">from</span> datetime <span class="kw">import</span> datetime
+
+<span class="kw">def</span> <span class="fn">enrich_chunk_metadata</span>(chunks, source_file, doc_type):
+    <span class="kw">for</span> i, chunk <span class="kw">in</span> <span class="fn">enumerate</span>(chunks):
+        chunk.metadata.<span class="fn">update</span>({
+            <span class="str">"chunk_index"</span>: i,
+            <span class="str">"chunk_count"</span>: <span class="fn">len</span>(chunks),
+            <span class="str">"source_file"</span>: source_file,
+            <span class="str">"doc_type"</span>: doc_type,
+            <span class="str">"indexed_at"</span>: datetime.<span class="fn">now</span>().<span class="fn">isoformat</span>(),
+            <span class="str">"char_count"</span>: <span class="fn">len</span>(chunk.page_content),
+            <span class="cm"># Extract first heading as section title</span>
+            <span class="str">"section"</span>: <span class="fn">re.search</span>(<span class="str">r"#{1,3} (.+)"</span>, chunk.page_content)
+                        .<span class="fn">group</span>(<span class="num">1</span>) <span class="kw">if</span> <span class="fn">re.search</span>(<span class="str">r"#{1,3} (.+)"</span>, chunk.page_content) <span class="kw">else</span> <span class="str">"Unknown"</span>
+        })
+    <span class="kw">return</span> chunks
+
+chunks = <span class="fn">enrich_chunk_metadata</span>(chunks, <span class="str">"handbook.pdf"</span>, <span class="str">"HR_policy"</span>)</code></pre>
+
+    </div>
+
+    <!-- Mistakes -->
+    <div id="chunking-mistakes" class="subpanel">
+
+      <h2>Common Chunking Mistakes</h2>
+
+      <div class="card" style="border-left: 4px solid var(--accent-rose);">
+        <h3 style="margin-top:0;">Mistake 1 — Chunks That Are Too Small</h3>
+        <p>Chunks under 200 characters often aren't self-contained. They retrieve correctly but when given to the LLM they lack enough context to support a useful answer.</p>
+        <p><strong>Symptom:</strong> The LLM says "Based on the context, the answer appears to be..." but hedges excessively or answers incorrectly.</p>
+        <p><strong>Fix:</strong> Increase chunk size to at least 400 chars. Or use parent-child chunking to retrieve small chunks but pass their parents to the LLM.</p>
+      </div>
+
+      <div class="card" style="border-left: 4px solid var(--accent-rose);">
+        <h3 style="margin-top:0;">Mistake 2 — Chunks That Are Too Large</h3>
+        <p>Large chunks (>2000 chars) dilute the embedding — the vector must represent many topics at once, so similarity search becomes imprecise. The retrieved chunks contain the right section but also a lot of irrelevant content.</p>
+        <p><strong>Symptom:</strong> Retrieval scores are mediocre. The LLM gets context but it's "noisy" and answers inconsistently.</p>
+        <p><strong>Fix:</strong> Reduce chunk size. For large docs, use smaller chunks with more overlap.</p>
+      </div>
+
+      <div class="card" style="border-left: 4px solid var(--accent-rose);">
+        <h3 style="margin-top:0;">Mistake 3 — No Overlap</h3>
+        <p>Without overlap, important context that spans a chunk boundary is split between two chunks. Neither chunk is complete enough to answer the question.</p>
+        <p><strong>Symptom:</strong> Questions about content that spans paragraphs get poor answers.</p>
+        <p><strong>Fix:</strong> Add 10–15% overlap. For 800-char chunks, use 80–120 char overlap.</p>
+      </div>
+
+      <div class="card" style="border-left: 4px solid var(--accent-rose);">
+        <h3 style="margin-top:0;">Mistake 4 — Ignoring Document Structure</h3>
+        <p>Splitting a structured document (like a Markdown README or an HTML page) purely by character count can split a table across two chunks, or put a header in one chunk and its content in another.</p>
+        <p><strong>Fix:</strong> Use structure-aware splitters. For Markdown use <code class="inline">MarkdownHeaderTextSplitter</code>. For HTML use <code class="inline">HTMLHeaderTextSplitter</code>. For code, use AST-based splitting.</p>
+      </div>
+
+      <div class="card" style="border-left: 4px solid var(--accent-rose);">
+        <h3 style="margin-top:0;">Mistake 5 — Not Adding Metadata</h3>
+        <p>Without metadata, you can't filter results by document, department, date, or type. Every query searches your entire corpus, retrieving irrelevant documents from other domains.</p>
+        <p><strong>Fix:</strong> At minimum, tag every chunk with <code class="inline">source</code>, <code class="inline">doc_type</code>, and <code class="inline">date</code>. This enables powerful metadata filters at query time.</p>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 6: ADVANCED RAG
+════════════════════════════════════════════════ -->
+<div id="tab-advanced" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// beyond basic retrieval</div>
+      <h1>Advanced RAG:<br><em>From Good to Great</em></h1>
+      <p>Basic RAG gets you 70% of the way. Hybrid search, re-ranking, query transformation, and evaluation push you to production quality.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="subtabs">
+      <button class="subtab active" onclick="switchSub('advanced','hybrid',this)">Hybrid Search</button>
+      <button class="subtab" onclick="switchSub('advanced','reranking',this)">Re-ranking</button>
+      <button class="subtab" onclick="switchSub('advanced','querytricks',this)">Query Tricks</button>
+      <button class="subtab" onclick="switchSub('advanced','evaluation',this)">Evaluation</button>
+    </div>
+
+    <!-- Hybrid Search -->
+    <div id="advanced-hybrid" class="subpanel active">
+
+      <h2>Hybrid Search: Semantic + Keyword</h2>
+      <p>Pure semantic search is bad at exact matches. Ask for "invoice INV-2024-0042" and vector search might return tangentially related billing documents instead of the exact one. Keyword search (BM25) handles this perfectly — but struggles with paraphrased queries.</p>
+      <p>Hybrid search runs both and combines the scores, giving you the best of both worlds.</p>
+
+      <div class="card" style="border-left: 4px solid var(--accent-brass);">
+        <h3 style="margin-top:0;">BM25 — The Keyword Backbone</h3>
+        <p>BM25 (Best Match 25) is a probabilistic ranking function that scores documents by term frequency and inverse document frequency. It's been the backbone of search engines for decades. It's deterministic, fast, and excellent at exact matches, names, codes, and acronyms.</p>
+        <p>In hybrid RAG, BM25 handles the long tail of precise queries that semantic search misses.</p>
+      </div>
+
+      <h3>Reciprocal Rank Fusion (RRF)</h3>
+      <p>RRF is the standard algorithm for merging two ranked lists. For each document, it sums <code class="inline">1 / (rank + k)</code> across all rankers (where k=60 is standard). Documents that rank well in both lists float to the top.</p>
+
+      <div class="code-label">python — hybrid search with LangChain</div>
+      <pre><code><span class="kw">from</span> langchain.retrievers <span class="kw">import</span> EnsembleRetriever
+<span class="kw">from</span> langchain_community.retrievers <span class="kw">import</span> BM25Retriever
+
+<span class="cm"># BM25 retriever — pure keyword</span>
+bm25_retriever = BM25Retriever.<span class="fn">from_documents</span>(chunks)
+bm25_retriever.k = <span class="num">10</span>
+
+<span class="cm"># Vector retriever — semantic</span>
+vector_retriever = vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">10</span>})
+
+<span class="cm"># Ensemble with RRF (weights just affect relative contribution)</span>
+hybrid_retriever = <span class="fn">EnsembleRetriever</span>(
+    retrievers=[bm25_retriever, vector_retriever],
+    weights=[<span class="num">0.4</span>, <span class="num">0.6</span>]   <span class="cm"># favor semantic slightly</span>
+)
+
+results = hybrid_retriever.<span class="fn">invoke</span>(<span class="str">"What is the refund policy for invoice INV-2024-0042?"</span>)</code></pre>
+
+      <h3>Hybrid Search in Qdrant</h3>
+      <div class="code-label">python — native hybrid search in qdrant</div>
+      <pre><code><span class="kw">from</span> qdrant_client.models <span class="kw">import</span> SparseVector, NamedSparseVector, NamedVector
+
+<span class="cm"># Qdrant supports dense + sparse vectors natively</span>
+<span class="cm"># Use SPLADE or BM25 to generate sparse vectors</span>
+
+results = client.<span class="fn">query_points</span>(
+    collection_name=<span class="str">"company_docs"</span>,
+    prefetch=[
+        <span class="cm"># Semantic (dense) leg</span>
+        <span class="fn">Prefetch</span>(query=dense_vector, using=<span class="str">"dense"</span>, limit=<span class="num">20</span>),
+        <span class="cm"># Keyword (sparse) leg</span>
+        <span class="fn">Prefetch</span>(query=<span class="fn">SparseVector</span>(indices=..., values=...), using=<span class="str">"sparse"</span>, limit=<span class="num">20</span>),
+    ],
+    query=<span class="fn">FusionQuery</span>(fusion=Fusion.<span class="fn">RRF</span>),   <span class="cm"># merge with RRF</span>
+    limit=<span class="num">5</span>
+)</code></pre>
+
+      <div class="callout">
+        <p><strong>When to use hybrid:</strong> Hybrid search is most valuable when your corpus contains proper nouns, product codes, error codes, technical jargon, or any case where exact string matching matters. For purely conversational Q&A over prose, pure semantic search is often sufficient.</p>
+      </div>
+
+    </div>
+
+    <!-- Reranking -->
+    <div id="advanced-reranking" class="subpanel">
+
+      <h2>Re-ranking: Precision After Retrieval</h2>
+      <p>Your bi-encoder embedding model is fast but imprecise — it sees query and document separately. A cross-encoder re-ranker sees both together and can catch subtle relevance signals the bi-encoder misses. The typical pattern is to retrieve 20 candidates fast, then re-rank to keep the best 3–5.</p>
+
+      <div class="card" style="border-left: 4px solid var(--accent-brass);">
+        <h3 style="margin-top:0;">Why This Two-Stage Pattern Works</h3>
+        <p>A cross-encoder running on 20 candidates takes the same time as a bi-encoder searching a million vectors. You get near-zero extra latency with a significant quality boost. Most production RAG systems at quality-sensitive companies use this pattern.</p>
+      </div>
+
+      <h3>Cohere Rerank</h3>
+      <div class="code-label">python — cohere reranker</div>
+      <pre><code><span class="kw">from</span> langchain.retrievers <span class="kw">import</span> ContextualCompressionRetriever
+<span class="kw">from</span> langchain_cohere <span class="kw">import</span> CohereRerank
+
+<span class="cm"># Step 1: Base retriever fetches 20 candidates</span>
+base_retriever = vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">20</span>})
+
+<span class="cm"># Step 2: Cohere re-ranks to top 4</span>
+reranker = <span class="fn">CohereRerank</span>(
+    model=<span class="str">"rerank-v3.5"</span>,
+    top_n=<span class="num">4</span>
+)
+
+<span class="cm"># Wrap base retriever with re-ranker</span>
+retriever = <span class="fn">ContextualCompressionRetriever</span>(
+    base_compressor=reranker,
+    base_retriever=base_retriever
+)
+
+<span class="cm"># Use in a chain like any other retriever</span>
+chain = (
+    {<span class="str">"context"</span>: retriever | format_docs, <span class="str">"question"</span>: RunnablePassthrough()}
+    | prompt | llm | <span class="fn">StrOutputParser</span>()
+)</code></pre>
+
+      <h3>Local Cross-Encoder with sentence-transformers</h3>
+      <div class="code-label">python — free, local re-ranking</div>
+      <pre><code><span class="kw">from</span> sentence_transformers <span class="kw">import</span> CrossEncoder
+
+<span class="cm"># ms-marco models are trained for passage re-ranking</span>
+cross_encoder = <span class="fn">CrossEncoder</span>(<span class="str">"cross-encoder/ms-marco-MiniLM-L-6-v2"</span>)
+
+<span class="kw">def</span> <span class="fn">rerank_docs</span>(query, docs, top_n=<span class="num">4</span>):
+    pairs = [(query, doc.page_content) <span class="kw">for</span> doc <span class="kw">in</span> docs]
+    scores = cross_encoder.<span class="fn">predict</span>(pairs)
+    
+    <span class="cm"># Sort by score descending, keep top_n</span>
+    ranked = <span class="fn">sorted</span>(<span class="fn">zip</span>(scores, docs), reverse=<span class="kw">True</span>)[:top_n]
+    <span class="kw">return</span> [doc <span class="kw">for</span> _, doc <span class="kw">in</span> ranked]
+
+<span class="cm"># Usage</span>
+candidates = base_retriever.<span class="fn">invoke</span>(query)   <span class="cm"># get 20</span>
+reranked = <span class="fn">rerank_docs</span>(query, candidates)    <span class="cm"># keep best 4</span></code></pre>
+
+    </div>
+
+    <!-- Query Tricks -->
+    <div id="advanced-querytricks" class="subpanel">
+
+      <h2>Query Transformation Techniques</h2>
+      <p>Users don't always phrase queries the way documents are written. Query transformation bridges this gap by rewriting or expanding the query before retrieval.</p>
+
+      <h3>Multi-Query Retrieval</h3>
+      <p>Generate multiple variations of the user's question, retrieve documents for each, and de-duplicate. Broadens the search without requiring the user to rephrase.</p>
+
+      <div class="code-label">python — multi-query retriever</div>
+      <pre><code><span class="kw">from</span> langchain.retrievers.multi_query <span class="kw">import</span> MultiQueryRetriever
+
+multi_retriever = MultiQueryRetriever.<span class="fn">from_llm</span>(
+    retriever=vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">5</span>}),
+    llm=<span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0.3</span>)
+)
+
+<span class="cm"># Given: "How do I take time off?"</span>
+<span class="cm"># LLM generates:</span>
+<span class="cm">#   1. "What is the PTO request process?"</span>
+<span class="cm">#   2. "Employee vacation policy and procedures"</span>
+<span class="cm">#   3. "Steps to request leave from work"</span>
+<span class="cm"># Then retrieves for all 3, de-duplicates results</span>
+
+results = multi_retriever.<span class="fn">invoke</span>(<span class="str">"How do I take time off?"</span>)</code></pre>
+
+      <h3>HyDE — Hypothetical Document Embeddings</h3>
+      <p>Instead of embedding the raw query (which is short and sparse), ask the LLM to write a hypothetical answer document, then embed that. Hypothetical documents are longer and richer — they match the language of real documents better.</p>
+
+      <div class="code-label">python — HyDE implementation</div>
+      <pre><code><span class="kw">from</span> langchain_core.prompts <span class="kw">import</span> ChatPromptTemplate
+
+hyde_prompt = ChatPromptTemplate.<span class="fn">from_template</span>(
+    <span class="str">"""Write a short passage (2-3 sentences) that directly answers this question,
+as if it were excerpted from an HR policy document.
+
+Question: {question}
+
+Passage:"""</span>
+)
+
+llm_mini = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+
+<span class="kw">def</span> <span class="fn">hyde_retrieve</span>(question, k=<span class="num">5</span>):
+    <span class="cm"># Generate hypothetical document</span>
+    hypothesis = (hyde_prompt | llm_mini | <span class="fn">StrOutputParser</span>()).<span class="fn">invoke</span>(
+        {<span class="str">"question"</span>: question}
+    )
+    <span class="cm"># Embed and search with the hypothesis text</span>
+    <span class="kw">return</span> vectorstore.<span class="fn">similarity_search</span>(hypothesis, k=k)
+
+<span class="cm"># The hypothetical "Employees are entitled to 20 days of PTO per year..."</span>
+<span class="cm"># matches documents better than the raw question "How much PTO do I get?"</span></code></pre>
+
+      <h3>Step-Back Prompting</h3>
+      <p>For specific questions, first abstract to the general principle, retrieve documents about that principle, then use both to answer the specific question.</p>
+
+      <div class="code-label">python — step-back prompting</div>
+      <pre><code><span class="cm"># User asks: "Can I carry over unused PTO from 2024 to 2025?"</span>
+<span class="cm"># Step-back query: "What is the company's general PTO carryover policy?"</span>
+
+stepback_prompt = ChatPromptTemplate.<span class="fn">from_template</span>(
+    <span class="str">"""Rewrite the following specific question as a more general question
+that captures the underlying policy or concept.
+
+Specific: {question}
+General:"""</span>
+)
+
+stepback_chain = stepback_prompt | llm_mini | <span class="fn">StrOutputParser</span>()
+general_q = stepback_chain.<span class="fn">invoke</span>({<span class="str">"question"</span>: original_question})
+
+<span class="cm"># Retrieve for both specific and general queries, combine</span>
+specific_docs = retriever.<span class="fn">invoke</span>(original_question)
+general_docs = retriever.<span class="fn">invoke</span>(general_q)
+combined_docs = <span class="fn">list</span>({d.page_content: d <span class="kw">for</span> d <span class="kw">in</span> specific_docs + general_docs}.<span class="fn">values</span>())</code></pre>
+
+    </div>
+
+    <!-- Evaluation -->
+    <div id="advanced-evaluation" class="subpanel">
+
+      <h2>Evaluating RAG Systems</h2>
+      <p>You can't improve what you don't measure. The standard evaluation framework for RAG is <strong>RAGAS</strong>, which measures four orthogonal dimensions of quality.</p>
+
+      <div class="metric-grid">
+        <div class="metric-card">
+          <span class="metric-value" style="color: var(--accent-blue);">F</span>
+          <div class="metric-label"><strong>Faithfulness</strong><br>Is the answer supported by the retrieved context?</div>
+        </div>
+        <div class="metric-card">
+          <span class="metric-value" style="color: var(--accent-brass);">AR</span>
+          <div class="metric-label"><strong>Answer Relevancy</strong><br>Does the answer address the question?</div>
+        </div>
+        <div class="metric-card">
+          <span class="metric-value" style="color: var(--accent-rose);">CP</span>
+          <div class="metric-label"><strong>Context Precision</strong><br>Are the top-ranked docs actually relevant?</div>
+        </div>
+        <div class="metric-card">
+          <span class="metric-value" style="color: #16a34a;">CR</span>
+          <div class="metric-label"><strong>Context Recall</strong><br>Were all necessary docs retrieved?</div>
+        </div>
+      </div>
+
+      <div class="code-label">python — RAGAS evaluation</div>
+      <pre><code><span class="kw">from</span> ragas <span class="kw">import</span> evaluate
+<span class="kw">from</span> ragas.metrics <span class="kw">import</span> (
+    faithfulness,
+    answer_relevancy,
+    context_precision,
+    context_recall,
+)
+<span class="kw">from</span> datasets <span class="kw">import</span> Dataset
+
+<span class="cm"># Build evaluation dataset — 50+ question/answer/context triples</span>
+eval_data = {
+    <span class="str">"question"</span>: [<span class="str">"How many PTO days do employees get?"</span>],
+    <span class="str">"answer"</span>: [rag_chain.<span class="fn">invoke</span>(<span class="str">"How many PTO days do employees get?"</span>)],
+    <span class="str">"contexts"</span>: [[doc.page_content <span class="kw">for</span> doc <span class="kw">in</span> retriever.<span class="fn">invoke</span>(<span class="str">"How many PTO days..."</span>)]],
+    <span class="str">"ground_truth"</span>: [<span class="str">"Employees receive 20 days of paid time off per year."</span>]
+}
+
+dataset = Dataset.<span class="fn">from_dict</span>(eval_data)
+results = <span class="fn">evaluate</span>(dataset, metrics=[
+    faithfulness, answer_relevancy, context_precision, context_recall
+])
+<span class="fn">print</span>(results.to_pandas())</code></pre>
+
+      <h3>What Low Scores Tell You</h3>
+      <div class="table-wrap">
+        <table>
+          <tr>
+            <th>Low Metric</th>
+            <th>Root Cause</th>
+            <th>Fix</th>
+          </tr>
+          <tr>
+            <td><strong>Faithfulness &lt; 0.7</strong></td>
+            <td>LLM ignoring context, hallucinating</td>
+            <td>Stronger prompt constraints, temperature=0</td>
+          </tr>
+          <tr>
+            <td><strong>Answer Relevancy &lt; 0.7</strong></td>
+            <td>Answer off-topic or too generic</td>
+            <td>Check retrieved context quality first</td>
+          </tr>
+          <tr>
+            <td><strong>Context Precision &lt; 0.7</strong></td>
+            <td>Irrelevant docs retrieved</td>
+            <td>Add re-ranking, improve chunking</td>
+          </tr>
+          <tr>
+            <td><strong>Context Recall &lt; 0.7</strong></td>
+            <td>Relevant docs not retrieved</td>
+            <td>Increase k, add hybrid search</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout brass">
+        <p><strong>Start small:</strong> Build an eval set of 30–50 question/ground-truth pairs before writing code optimizations. Measure baseline, then optimize. Without measurement, you're guessing which changes actually help.</p>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     TAB 7: BUILD IT
+════════════════════════════════════════════════ -->
+<div id="tab-buildit" class="tab-panel">
+
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-label">// project meridian</div>
+      <h1>A–Z: Building a<br><em>Company Knowledge Assistant</em></h1>
+      <p>We're building Meridian — an internal Q&A assistant for Canopy HR, a 300-person tech company. Employees can ask natural-language questions about policies, benefits, and processes.</p>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <div class="card" style="border-left: 4px solid var(--accent-brass); margin-bottom: 32px;">
+      <h3 style="margin-top:0;">Project Meridian — The Brief</h3>
+      <p><strong>Company:</strong> Canopy HR — a 300-person B2B SaaS company, engineering-heavy culture.</p>
+      <p><strong>Problem:</strong> HR team fields 40+ Slack messages per week answering policy questions — PTO, parental leave, expenses, benefits — all documented in a 120-page handbook that nobody reads.</p>
+      <p><strong>Goal:</strong> A Slack bot (or internal web UI) that answers employee questions accurately, cites the exact handbook section, and escalates to HR when it can't find the answer.</p>
+      <p><strong>Stack:</strong> Python, LangChain, OpenAI (text-embedding-3-small + GPT-4o-mini), Chroma (dev) → Qdrant (prod), RAGAS for evaluation.</p>
+    </div>
+
+    <div class="az-step open" id="az-1">
+      <div class="az-header" onclick="toggleAZ('az-1')">
+        <div class="az-num">01</div>
+        <div class="az-title">Set up the project environment</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Create the project structure and install dependencies.</p>
+        <div class="code-label">bash</div>
+        <pre><code>mkdir meridian && cd meridian
+
+python -m venv .venv
+source .venv/bin/activate  <span class="cm"># Windows: .venv\Scripts\activate</span>
+
+pip install langchain langchain-openai langchain-community \
+            langchain-cohere chromadb pypdf sentence-transformers \
+            ragas datasets python-dotenv</code></pre>
+
+        <div class="code-label">bash — project structure</div>
+        <pre><code>meridian/
+├── .env                  <span class="cm"># API keys</span>
+├── ingest.py             <span class="cm"># indexing pipeline</span>
+├── retriever.py          <span class="cm"># retrieval + RAG chain</span>
+├── evaluate.py           <span class="cm"># RAGAS evaluation</span>
+├── docs/                 <span class="cm"># source documents</span>
+│   ├── employee_handbook.pdf
+│   ├── benefits_guide.pdf
+│   └── expense_policy.md
+└── chroma_db/            <span class="cm"># auto-created vector store</span></code></pre>
+
+        <div class="code-label">.env</div>
+        <pre><code>OPENAI_API_KEY=sk-...
+COHERE_API_KEY=...    <span class="cm"># optional, for re-ranking</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-2">
+      <div class="az-header" onclick="toggleAZ('az-2')">
+        <div class="az-num">02</div>
+        <div class="az-title">Load and inspect the source documents</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Canopy HR has three documents: a PDF handbook, a benefits PDF, and a Markdown expense policy. We load all three and inspect what we're working with.</p>
+        <div class="code-label">python — ingest.py (part 1: loading)</div>
+        <pre><code><span class="kw">from</span> langchain_community.document_loaders <span class="kw">import</span> (
+    PyPDFLoader, UnstructuredMarkdownLoader
+)
+<span class="kw">from</span> pathlib <span class="kw">import</span> Path
+
+<span class="kw">def</span> <span class="fn">load_all_documents</span>(docs_dir: str) -> list:
+    docs = []
+    docs_path = <span class="fn">Path</span>(docs_dir)
+
+    <span class="kw">for</span> pdf_file <span class="kw">in</span> docs_path.<span class="fn">glob</span>(<span class="str">"*.pdf"</span>):
+        loaded = <span class="fn">PyPDFLoader</span>(<span class="fn">str</span>(pdf_file)).<span class="fn">load</span>()
+        <span class="cm"># Tag each page with the source file name</span>
+        <span class="kw">for</span> doc <span class="kw">in</span> loaded:
+            doc.metadata[<span class="str">"doc_name"</span>] = pdf_file.name
+        docs.<span class="fn">extend</span>(loaded)
+        <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Loaded {len(loaded)} pages from {pdf_file.name}"</span>)
+
+    <span class="kw">for</span> md_file <span class="kw">in</span> docs_path.<span class="fn">glob</span>(<span class="str">"*.md"</span>):
+        loaded = <span class="fn">UnstructuredMarkdownLoader</span>(<span class="fn">str</span>(md_file)).<span class="fn">load</span>()
+        <span class="kw">for</span> doc <span class="kw">in</span> loaded:
+            doc.metadata[<span class="str">"doc_name"</span>] = md_file.name
+        docs.<span class="fn">extend</span>(loaded)
+        <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Loaded {len(loaded)} sections from {md_file.name}"</span>)
+
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"\nTotal: {len(docs)} documents loaded"</span>)
+    <span class="kw">return</span> docs
+
+<span class="cm"># Loaded 87 pages from employee_handbook.pdf</span>
+<span class="cm"># Loaded 18 pages from benefits_guide.pdf</span>
+<span class="cm"># Loaded 1 sections from expense_policy.md</span>
+<span class="cm"># Total: 106 documents loaded</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-3">
+      <div class="az-header" onclick="toggleAZ('az-3')">
+        <div class="az-num">03</div>
+        <div class="az-title">Chunk the documents</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Canopy's documents are prose-heavy — paragraphs, bullet points, tables. We use recursive splitting at 800 chars with 100-char overlap, and enrich each chunk with metadata.</p>
+        <div class="code-label">python — ingest.py (part 2: chunking)</div>
+        <pre><code><span class="kw">from</span> langchain.text_splitter <span class="kw">import</span> RecursiveCharacterTextSplitter
+
+<span class="kw">def</span> <span class="fn">chunk_documents</span>(docs):
+    splitter = <span class="fn">RecursiveCharacterTextSplitter</span>(
+        chunk_size=<span class="num">800</span>,
+        chunk_overlap=<span class="num">100</span>,
+        separators=[<span class="str">"\n\n"</span>, <span class="str">"\n"</span>, <span class="str">". "</span>, <span class="str">" "</span>, <span class="str">""</span>]
+    )
+    chunks = splitter.<span class="fn">split_documents</span>(docs)
+
+    <span class="cm"># Enrich metadata</span>
+    <span class="kw">for</span> i, chunk <span class="kw">in</span> <span class="fn">enumerate</span>(chunks):
+        chunk.metadata[<span class="str">"chunk_id"</span>] = <span class="fn">f</span><span class="str">"chunk_{i:04d}"</span>
+        chunk.metadata[<span class="str">"char_count"</span>] = <span class="fn">len</span>(chunk.page_content)
+
+    sizes = [<span class="fn">len</span>(c.page_content) <span class="kw">for</span> c <span class="kw">in</span> chunks]
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Created {len(chunks)} chunks"</span>)
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Avg size: {sum(sizes)//len(sizes)} chars | Max: {max(sizes)}"</span>)
+    <span class="kw">return</span> chunks
+
+<span class="cm"># Created 412 chunks</span>
+<span class="cm"># Avg size: 631 chars | Max: 800</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-4">
+      <div class="az-header" onclick="toggleAZ('az-4')">
+        <div class="az-num">04</div>
+        <div class="az-title">Create embeddings and populate the vector store</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Embed all 412 chunks and store them in Chroma. This makes ~$0.008 worth of OpenAI embedding API calls — fast and cheap for this dataset size.</p>
+        <div class="code-label">python — ingest.py (part 3: embed + store)</div>
+        <pre><code><span class="kw">import</span> os
+<span class="kw">from</span> dotenv <span class="kw">import</span> load_dotenv
+<span class="kw">from</span> langchain_openai <span class="kw">import</span> OpenAIEmbeddings
+<span class="kw">from</span> langchain_community.vectorstores <span class="kw">import</span> Chroma
+
+<span class="fn">load_dotenv</span>()
+
+<span class="kw">def</span> <span class="fn">build_vectorstore</span>(chunks, persist_dir=<span class="str">"./chroma_db"</span>):
+    embeddings = <span class="fn">OpenAIEmbeddings</span>(
+        model=<span class="str">"text-embedding-3-small"</span>,
+        openai_api_key=os.<span class="fn">getenv</span>(<span class="str">"OPENAI_API_KEY"</span>)
+    )
+
+    <span class="fn">print</span>(<span class="str">"Embedding and storing chunks..."</span>)
+    vectorstore = Chroma.<span class="fn">from_documents</span>(
+        documents=chunks,
+        embedding=embeddings,
+        persist_directory=persist_dir,
+        collection_name=<span class="str">"meridian_docs"</span>
+    )
+    <span class="fn">print</span>(<span class="fn">f</span><span class="str">"Stored {vectorstore._collection.count()} vectors in {persist_dir}"</span>)
+    <span class="kw">return</span> vectorstore
+
+<span class="cm"># Entry point</span>
+<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+    raw_docs = <span class="fn">load_all_documents</span>(<span class="str">"./docs"</span>)
+    chunks = <span class="fn">chunk_documents</span>(raw_docs)
+    db = <span class="fn">build_vectorstore</span>(chunks)
+    <span class="fn">print</span>(<span class="str">"Ingestion complete. Run: python retriever.py"</span>)</code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-5">
+      <div class="az-header" onclick="toggleAZ('az-5')">
+        <div class="az-num">05</div>
+        <div class="az-title">Build the retriever and RAG chain</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>The core retrieval + generation pipeline. We include source citations in the response — critical for an HR assistant where employees need to verify answers themselves.</p>
+        <div class="code-label">python — retriever.py</div>
+        <pre><code><span class="kw">import</span> os
+<span class="kw">from</span> dotenv <span class="kw">import</span> load_dotenv
+<span class="kw">from</span> langchain_openai <span class="kw">import</span> OpenAIEmbeddings, ChatOpenAI
+<span class="kw">from</span> langchain_community.vectorstores <span class="kw">import</span> Chroma
+<span class="kw">from</span> langchain_core.prompts <span class="kw">import</span> ChatPromptTemplate
+
+<span class="fn">load_dotenv</span>()
+
+MERIDIAN_PROMPT = <span class="str">"""You are Meridian, Canopy HR's internal knowledge assistant.
+Answer employee questions using ONLY the provided policy documents.
+
+Rules:
+- If the answer is in the context, give a clear, direct answer.
+- Always cite which document and section supports your answer.
+- If you cannot find the answer, say: "I couldn't find this in the documentation.
+  Please contact hr@canopyhr.com for help."
+- Never guess or make up policy details.
+
+Context from Canopy HR documents:
+{context}
+
+Employee question: {question}
+
+Answer:"""</span>
+
+<span class="kw">def</span> <span class="fn">load_chain</span>():
+    embeddings = <span class="fn">OpenAIEmbeddings</span>(model=<span class="str">"text-embedding-3-small"</span>)
+    db = <span class="fn">Chroma</span>(persist_directory=<span class="str">"./chroma_db"</span>,
+                  embedding_function=embeddings,
+                  collection_name=<span class="str">"meridian_docs"</span>)
+    retriever = db.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">5</span>})
+    llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+    prompt = ChatPromptTemplate.<span class="fn">from_template</span>(MERIDIAN_PROMPT)
+    <span class="kw">return</span> retriever, prompt, llm
+
+<span class="kw">def</span> <span class="fn">ask_meridian</span>(question: str):
+    retriever, prompt, llm = <span class="fn">load_chain</span>()
+    docs = retriever.<span class="fn">invoke</span>(question)
+    context = <span class="str">"\n\n---\n\n"</span>.<span class="fn">join</span>(
+        <span class="fn">f</span><span class="str">"[{d.metadata.get('doc_name','unknown')}, p.{d.metadata.get('page',0)+1}]\n{d.page_content}"</span>
+        <span class="kw">for</span> d <span class="kw">in</span> docs
+    )
+    response = (prompt | llm).<span class="fn">invoke</span>({<span class="str">"context"</span>: context, <span class="str">"question"</span>: question})
+    <span class="kw">return</span> response.content
+
+<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+    <span class="kw">while</span> <span class="kw">True</span>:
+        q = <span class="fn">input</span>(<span class="str">"\nAsk Meridian (or 'quit'): "</span>)
+        <span class="kw">if</span> q.lower() == <span class="str">'quit'</span>: <span class="kw">break</span>
+        <span class="fn">print</span>(<span class="str">"\nMeridian:"</span>, <span class="fn">ask_meridian</span>(q))</code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-6">
+      <div class="az-header" onclick="toggleAZ('az-6')">
+        <div class="az-num">06</div>
+        <div class="az-title">Add hybrid search for exact-match queries</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>HR policies contain policy codes, benefit plan names, and form numbers. Pure semantic search misses these. We add BM25 keyword search and blend with RRF.</p>
+        <div class="code-label">python — update retriever.py to use hybrid search</div>
+        <pre><code><span class="kw">from</span> langchain.retrievers <span class="kw">import</span> EnsembleRetriever
+<span class="kw">from</span> langchain_community.retrievers <span class="kw">import</span> BM25Retriever
+
+<span class="kw">def</span> <span class="fn">build_hybrid_retriever</span>(chunks, vectorstore):
+    <span class="cm"># BM25 — keyword matching</span>
+    bm25 = BM25Retriever.<span class="fn">from_documents</span>(chunks)
+    bm25.k = <span class="num">8</span>
+
+    <span class="cm"># Dense vector — semantic matching</span>
+    dense = vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">8</span>})
+
+    <span class="cm"># Blend: 35% keyword, 65% semantic</span>
+    <span class="cm"># Adjust weights based on your eval results</span>
+    <span class="kw">return</span> <span class="fn">EnsembleRetriever</span>(
+        retrievers=[bm25, dense],
+        weights=[<span class="num">0.35</span>, <span class="num">0.65</span>]
+    )
+
+<span class="cm"># Test: "What is the COBRA continuation policy?"</span>
+<span class="cm"># BM25 catches "COBRA" exactly; semantic catches related benefits content</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-7">
+      <div class="az-header" onclick="toggleAZ('az-7')">
+        <div class="az-num">07</div>
+        <div class="az-title">Add re-ranking for precision</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>The hybrid retriever fetches 16 candidates (8 from each leg). We add a local cross-encoder to re-score and keep the best 4. This runs in ~50ms on CPU.</p>
+        <div class="code-label">python — cross-encoder re-ranking</div>
+        <pre><code><span class="kw">from</span> sentence_transformers <span class="kw">import</span> CrossEncoder
+
+reranker = <span class="fn">CrossEncoder</span>(<span class="str">"cross-encoder/ms-marco-MiniLM-L-6-v2"</span>)
+
+<span class="kw">def</span> <span class="fn">retrieve_and_rerank</span>(question: str, top_n: int = <span class="num">4</span>):
+    <span class="cm"># Step 1: hybrid retrieval (fast, recalls ~16 candidates)</span>
+    candidates = hybrid_retriever.<span class="fn">invoke</span>(question)
+
+    <span class="cm"># Step 2: cross-encoder re-scoring (slow, precise)</span>
+    pairs = [(question, doc.page_content) <span class="kw">for</span> doc <span class="kw">in</span> candidates]
+    scores = reranker.<span class="fn">predict</span>(pairs)
+
+    <span class="cm"># Step 3: sort by score, keep top_n</span>
+    ranked = <span class="fn">sorted</span>(<span class="fn">zip</span>(scores, candidates), reverse=<span class="kw">True</span>)[:top_n]
+    return [doc for _, doc in ranked]
+
+<span class="cm"># Typical latency: ~20ms hybrid + ~50ms rerank = ~70ms total</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-8">
+      <div class="az-header" onclick="toggleAZ('az-8')">
+        <div class="az-num">08</div>
+        <div class="az-title">Evaluate with RAGAS</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>The Canopy HR team manually curated 50 question/ground-truth pairs from real Slack messages. We run RAGAS against all three system variants to quantify the improvements from hybrid search and re-ranking.</p>
+        <div class="code-label">python — evaluate.py</div>
+        <pre><code><span class="kw">from</span> ragas <span class="kw">import</span> evaluate
+<span class="kw">from</span> ragas.metrics <span class="kw">import</span> faithfulness, answer_relevancy, context_precision, context_recall
+<span class="kw">from</span> datasets <span class="kw">import</span> Dataset
+
+<span class="cm"># Load our 50 test questions + ground truth answers</span>
+test_questions = [
+    <span class="str">"How many days of parental leave do I get?"</span>,
+    <span class="str">"What is the COBRA continuation coverage period?"</span>,
+    <span class="cm"># ... 48 more</span>
+]
+ground_truths = [
+    <span class="str">"Canopy HR offers 16 weeks of paid parental leave for primary caregivers..."</span>,
+    <span class="str">"COBRA continuation coverage is available for 18 months after qualifying event..."</span>,
+    <span class="cm"># ... 48 more</span>
+]
+
+<span class="cm"># Generate answers + retrieved contexts for each question</span>
+answers, contexts = [], []
+<span class="kw">for</span> q <span class="kw">in</span> test_questions:
+    docs = <span class="fn">retrieve_and_rerank</span>(q)
+    contexts.<span class="fn">append</span>([d.page_content <span class="kw">for</span> d <span class="kw">in</span> docs])
+    answers.<span class="fn">append</span>(<span class="fn">ask_meridian</span>(q))
+
+dataset = Dataset.<span class="fn">from_dict</span>({
+    <span class="str">"question"</span>: test_questions,
+    <span class="str">"answer"</span>: answers,
+    <span class="str">"contexts"</span>: contexts,
+    <span class="str">"ground_truth"</span>: ground_truths
+})
+
+results = <span class="fn">evaluate</span>(dataset, metrics=[
+    faithfulness, answer_relevancy, context_precision, context_recall
+])
+results.<span class="fn">to_pandas</span>().<span class="fn">to_csv</span>(<span class="str">"eval_results.csv"</span>)
+<span class="fn">print</span>(results)</code></pre>
+
+        <div class="callout brass">
+          <p><strong>Canopy HR results (simulated):</strong> Baseline RAG scored Faithfulness: 0.78, Context Recall: 0.71. After adding hybrid search: Context Recall jumped to 0.86 (exact policy terms now retrieved). After adding re-ranking: Context Precision improved from 0.74 to 0.89.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-9">
+      <div class="az-header" onclick="toggleAZ('az-9')">
+        <div class="az-num">09</div>
+        <div class="az-title">Add a query cache for repeated questions</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Analysis of real Slack messages shows that 60% of HR questions are near-duplicates of each other. A simple semantic cache serves repeated queries instantly and cuts API costs significantly.</p>
+        <div class="code-label">python — semantic query cache</div>
+        <pre><code><span class="kw">import</span> hashlib
+<span class="kw">import</span> json
+<span class="kw">from</span> pathlib <span class="kw">import</span> Path
+
+<span class="cm"># Simple disk-backed cache (use Redis in production)</span>
+CACHE_FILE = Path(<span class="str">"./query_cache.json"</span>)
+
+<span class="kw">def</span> <span class="fn">_cache_key</span>(query: str) -> str:
+    <span class="kw">return</span> hashlib.<span class="fn">sha256</span>(query.<span class="fn">lower</span>().<span class="fn">strip</span>().<span class="fn">encode</span>()).<span class="fn">hexdigest</span>()[:16]
+
+<span class="kw">def</span> <span class="fn">cached_ask</span>(question: str) -> str:
+    key = <span class="fn">_cache_key</span>(question)
+    cache = <span class="fn">json.loads</span>(CACHE_FILE.<span class="fn">read_text</span>()) <span class="kw">if</span> CACHE_FILE.<span class="fn">exists</span>() <span class="kw">else</span> {}
+
+    <span class="kw">if</span> key <span class="kw">in</span> cache:
+        <span class="fn">print</span>(<span class="str">"[cache hit]"</span>)
+        <span class="kw">return</span> cache[key]
+
+    answer = <span class="fn">ask_meridian</span>(question)
+    cache[key] = answer
+    CACHE_FILE.<span class="fn">write_text</span>(<span class="fn">json.dumps</span>(cache, indent=<span class="num">2</span>))
+    <span class="kw">return</span> answer
+
+<span class="cm"># "How much PTO do I get?" and "What is the vacation day policy?"</span>
+<span class="cm"># will have different keys — add semantic similarity clustering</span>
+<span class="cm"># for a smarter cache (beyond scope here)</span></code></pre>
+      </div>
+    </div>
+
+    <div class="az-step" id="az-10">
+      <div class="az-header" onclick="toggleAZ('az-10')">
+        <div class="az-num">10</div>
+        <div class="az-title">Ship it and plan for production</div>
+        <div class="az-chevron">▼</div>
+      </div>
+      <div class="az-body">
+        <p>Meridian ships as an internal web app. The Canopy HR team has a checklist for moving to production:</p>
+
+        <div class="table-wrap">
+          <table>
+            <tr><th>Item</th><th>Dev (Chroma)</th><th>Production (Qdrant Cloud)</th></tr>
+            <tr><td>Vector DB</td><td>Chroma local</td><td>Qdrant Cloud (dedicated)</td></tr>
+            <tr><td>Embeddings</td><td>OpenAI API</td><td>OpenAI API (same)</td></tr>
+            <tr><td>LLM</td><td>GPT-4o-mini</td><td>GPT-4o-mini (same)</td></tr>
+            <tr><td>Re-ranking</td><td>Local cross-encoder</td><td>Cohere Rerank v3.5 (faster)</td></tr>
+            <tr><td>Caching</td><td>JSON file</td><td>Redis (TTL: 24h)</td></tr>
+            <tr><td>Monitoring</td><td>print() logs</td><td>LangSmith traces</td></tr>
+            <tr><td>Re-indexing</td><td>Manual</td><td>Scheduled nightly job</td></tr>
+            <tr><td>Access control</td><td>None</td><td>Employee SSO — HR-only docs filtered by role</td></tr>
+          </table>
+        </div>
+
+        <div class="callout">
+          <p><strong>The most important production concern:</strong> Access control. Canopy HR has salary bands and performance review docs that not every employee should access. Enforce access controls in the retrieval filter (<code class="inline">where=&#123;"role": &#123;"$in": user.roles&#125;&#125;</code>), not just in the UI. A RAG system with no retrieval-level access control is a data leak waiting to happen.</p>
+        </div>
+
+        <p>After launch, the HR team tracks a simple metric: <strong>escalation rate</strong> — what percentage of questions Meridian couldn't answer and escalated to a human. At launch it was 22%. After two months of index improvements and prompt tuning, it dropped to 8%. The HR team reclaimed ~30 hours per month.</p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  function switchTab(id, btn) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function switchSub(tabId, subId, btn) {
+    const panel = document.getElementById('tab-' + tabId);
+    panel.querySelectorAll('.subpanel').forEach(p => p.classList.remove('active'));
+    panel.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
+    document.getElementById(tabId + '-' + subId).classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function toggleAZ(id) {
+    const step = document.getElementById(id);
+    const isOpen = step.classList.contains('open');
+    // Close all
+    document.querySelectorAll('.az-step').forEach(s => s.classList.remove('open'));
+    // Open clicked if it was closed
+    if (!isOpen) step.classList.add('open');
+  }
+</script>
+</body>
+</html>
