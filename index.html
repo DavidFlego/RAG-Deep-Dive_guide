@@ -1049,7 +1049,7 @@ prompt = ChatPromptTemplate.<span class="fn">from_template</span>(template)</cod
 <span class="kw">from</span> langchain_core.runnables <span class="kw">import</span> RunnablePassthrough
 <span class="kw">from</span> langchain_core.output_parsers <span class="kw">import</span> StrOutputParser
 
-llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-6-luna"</span>, reasoning_effort=<span class="str">"none"</span>, temperature=<span class="num">0</span>)
 
 <span class="kw">def</span> <span class="fn">format_docs</span>(docs):
     <span class="str">"""Join retrieved chunks into a single context string."""</span>
@@ -1078,7 +1078,7 @@ answer = chain.<span class="fn">invoke</span>(<span class="str">"How many days o
       <div class="code-label">python — rag_minimal.py</div>
       <pre><code><span class="str">"""
 Minimal RAG system — indexes a PDF and answers questions about it.
-Requirements: pip install langchain langchain-openai langchain-community
+Requirements: pip install -U langchain langchain-openai langchain-community
               chromadb pypdf openai
 """</span>
 <span class="kw">import</span> os
@@ -1111,7 +1111,7 @@ chain = (
     {<span class="str">"context"</span>: db.<span class="fn">as_retriever</span>() | (<span class="kw">lambda</span> docs: <span class="str">"\n\n"</span>.<span class="fn">join</span>(d.page_content <span class="kw">for</span> d <span class="kw">in</span> docs)),
      <span class="str">"question"</span>: RunnablePassthrough()}
     | prompt
-    | <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+    | <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-6-luna"</span>, reasoning_effort=<span class="str">"none"</span>, temperature=<span class="num">0</span>)
     | <span class="fn">StrOutputParser</span>()
 )
 
@@ -2122,7 +2122,7 @@ reranked = <span class="fn">rerank_docs</span>(query, candidates)    <span class
 
 multi_retriever = MultiQueryRetriever.<span class="fn">from_llm</span>(
     retriever=vectorstore.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">5</span>}),
-    llm=<span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0.3</span>)
+    llm=<span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-6-luna"</span>, reasoning_effort=<span class="str">"none"</span>, temperature=<span class="num">0.3</span>)
 )
 
 <span class="cm"># Given: "How do I take time off?"</span>
@@ -2149,7 +2149,7 @@ Question: {question}
 Passage:"""</span>
 )
 
-llm_mini = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+llm_mini = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-6-luna"</span>, reasoning_effort=<span class="str">"none"</span>, temperature=<span class="num">0</span>)
 
 <span class="kw">def</span> <span class="fn">hyde_retrieve</span>(question, k=<span class="num">5</span>):
     <span class="cm"># Generate hypothetical document</span>
@@ -2296,7 +2296,7 @@ results = <span class="fn">evaluate</span>(dataset, metrics=[
       <p><strong>Company:</strong> Canopy HR — a 300-person B2B SaaS company, engineering-heavy culture.</p>
       <p><strong>Problem:</strong> HR team fields 40+ Slack messages per week answering policy questions — PTO, parental leave, expenses, benefits — all documented in a 120-page handbook that nobody reads.</p>
       <p><strong>Goal:</strong> A Slack bot (or internal web UI) that answers employee questions accurately, cites the exact handbook section, and escalates to HR when it can't find the answer.</p>
-      <p><strong>Stack:</strong> Python, LangChain, OpenAI (text-embedding-3-small + GPT-4o-mini), Chroma (dev) → Qdrant (prod), RAGAS for evaluation.</p>
+      <p><strong>Stack:</strong> Python, LangChain, OpenAI (text-embedding-3-small + GPT-6 Luna), Chroma (dev) → Qdrant (prod), RAGAS for evaluation.</p>
     </div>
 
     <div class="az-step open" id="az-1">
@@ -2313,7 +2313,7 @@ results = <span class="fn">evaluate</span>(dataset, metrics=[
 python -m venv .venv
 source .venv/bin/activate  <span class="cm"># Windows: .venv\Scripts\activate</span>
 
-pip install langchain langchain-openai langchain-community \
+pip install -U langchain langchain-openai langchain-community \
             langchain-cohere chromadb pypdf sentence-transformers \
             ragas datasets python-dotenv</code></pre>
 
@@ -2493,7 +2493,7 @@ Answer:"""</span>
                   embedding_function=embeddings,
                   collection_name=<span class="str">"meridian_docs"</span>)
     retriever = db.<span class="fn">as_retriever</span>(search_kwargs={<span class="str">"k"</span>: <span class="num">5</span>})
-    llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-4o-mini"</span>, temperature=<span class="num">0</span>)
+    llm = <span class="fn">ChatOpenAI</span>(model=<span class="str">"gpt-6-luna"</span>, reasoning_effort=<span class="str">"none"</span>, temperature=<span class="num">0</span>)
     prompt = ChatPromptTemplate.<span class="fn">from_template</span>(MERIDIAN_PROMPT)
     <span class="kw">return</span> retriever, prompt, llm
 
@@ -2679,7 +2679,7 @@ CACHE_FILE = Path(<span class="str">"./query_cache.json"</span>)
             <tr><th>Item</th><th>Dev (Chroma)</th><th>Production (Qdrant Cloud)</th></tr>
             <tr><td>Vector DB</td><td>Chroma local</td><td>Qdrant Cloud (dedicated)</td></tr>
             <tr><td>Embeddings</td><td>OpenAI API</td><td>OpenAI API (same)</td></tr>
-            <tr><td>LLM</td><td>GPT-4o-mini</td><td>GPT-4o-mini (same)</td></tr>
+            <tr><td>LLM</td><td>GPT-6 Luna</td><td>GPT-6 Luna (same)</td></tr>
             <tr><td>Re-ranking</td><td>Local cross-encoder</td><td>Cohere Rerank v3.5 (faster)</td></tr>
             <tr><td>Caching</td><td>JSON file</td><td>Redis (TTL: 24h)</td></tr>
             <tr><td>Monitoring</td><td>print() logs</td><td>LangSmith traces</td></tr>
